@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { GROQ_MODELS, reasoningParams } from "@/lib/ai/groq";
 
 export const runtime = 'edge';
 
@@ -46,7 +47,8 @@ export async function POST(req: NextRequest) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant", 
+        model: GROQ_MODELS.fast,
+        ...reasoningParams(GROQ_MODELS.fast),
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" }, 
         temperature: 0.1, 

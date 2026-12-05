@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { Tracer, wrapOpenAI } from "0xtrace";
+import { ANALYSIS_LIMITS, GROQ_MODELS, reasoningParams } from "./ai/groq";
 
 // ── Base Groq client (unwrapped) ──────────────────────────────────────────────
 // Wrapped per-call inside streamAnalyzeWithCerebras so each repo analysis
@@ -35,17 +36,21 @@ export async function streamAnalyzeWithCerebras(
   const cerebras = wrapOpenAI(baseCerebras, tracer);
 
   // 2. Build the optimized context text
-  // Cap at 20 files — topFiles already identifies the most important ones.
-  // On large repos this prevents runaway token spend with zero quality loss.
-  const fileContentText = fileContents
-    .slice(0, 20)
+  // The character budget is shared across files so the request stays within
+  // the provider's per-minute token limit, whatever the repo size.
+  const selectedFiles = fileContents.slice(0, ANALYSIS_LIMITS.maxFiles);
+  const charsPerFile = Math.min(
+    ANALYSIS_LIMITS.maxCharsPerFile,
+    Math.floor(ANALYSIS_LIMITS.totalFileChars / Math.max(selectedFiles.length, 1))
+  );
+  const fileContentText = selectedFiles
     .map((f) => {
       const optimized = f.content
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/\/\/.*/g, "")
         .replace(/\s+/g, " ")
         .trim();
-      return `=== ${f.path} ===\n${optimized.slice(0, 2000)}`;
+      return `=== ${f.path} ===\n${optimized.slice(0, charsPerFile)}`;
     })
     .join("\n\n");
 
@@ -54,9 +59,9 @@ export async function streamAnalyzeWithCerebras(
 
 Repository: ${repoName}
 Description: ${description}
-Entry Points: ${entryPoints.join(", ")}
+Entry Points: ${entryPoints.slice(0, ANALYSIS_LIMITS.maxListItems).join(", ")}
 Important Files: ${topFiles.map((f) => f.path).join(", ")}
-High-Risk Blast Radius Targets: ${JSON.stringify(blastRadiusTargets)}
+High-Risk Blast Radius Targets: ${JSON.stringify(blastRadiusTargets.slice(0, ANALYSIS_LIMITS.maxListItems))}
 
 CRITICAL ARCHITECTURE METRICS:
 - Health Grade: ${healthMetrics.grade} (Score: ${healthMetrics.score}/100)
@@ -82,7 +87,9 @@ Analyze this codebase and return ONLY a valid JSON object with exactly this stru
 
   // 4. Execute the call with `stream: true` so 0xtrace can intercept it
   const response = await cerebras.chat.completions.create({
-    model: "gpt-oss-120b",    
+    model: GROQ_MODELS.primary,
+    ...reasoningParams(GROQ_MODELS.primary),
+    max_completion_tokens: ANALYSIS_LIMITS.maxCompletionTokens,
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: "Analyze this codebase and stream ONLY the required JSON." }
@@ -105,12 +112,15 @@ Analyze this codebase and return ONLY a valid JSON object with exactly this stru
           }
         }
       } catch (error) {
-        console.error("Cerebras Stream Error:", error);
-      } finally {
-        // The exact millisecond the stream is fully generated, flush the trace
+        console.error("Groq Stream Error:", error);
+        // Fail the stream so a truncated answer is never treated as complete
+        controller.error(error);
         await tracer.flush();
-        controller.close();
+        return;
       }
+      // The exact millisecond the stream is fully generated, flush the trace
+      await tracer.flush();
+      controller.close();
     }
   });
 

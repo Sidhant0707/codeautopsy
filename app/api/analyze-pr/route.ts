@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { checkUsageLimit } from "@/lib/usage";
 import { getFileContributors } from "@/lib/github/pr-fetcher";
+import { GROQ_MODELS, reasoningParams, PR_DIFF_MAX_CHARS } from "@/lib/ai/groq";
 
 function scanForSecrets(text: string): string[] {
   const alerts: string[] = [];
@@ -96,7 +97,7 @@ Repository: ${owner}/${repo}
 PR Title: ${prMeta.title}
 PR Description: ${prMeta.body ? prMeta.body.substring(0, 1000) : "No description."}
 CODE CHANGES (Diffs & File Authors):
-${fileChangesText}
+${fileChangesText.slice(0, PR_DIFF_MAX_CHARS)}
 
 Analyze these code changes and return ONLY a valid JSON object with EXACTLY this structure:
 {
@@ -120,7 +121,8 @@ Analyze these code changes and return ONLY a valid JSON object with EXACTLY this
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
+        model: GROQ_MODELS.fast,
+        ...reasoningParams(GROQ_MODELS.fast),
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: "Analyze this PR and return ONLY the required JSON." },

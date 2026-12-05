@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import Groq from "groq-sdk";
+import { GROQ_MODELS, reasoningParams, PR_DIFF_MAX_CHARS } from "@/lib/ai/groq";
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
@@ -65,10 +66,11 @@ RULES:
 3. Keep it factual, professional, and do not be overly dramatic.
 
 DIFF:
-${diffText}`
+${diffText.slice(0, PR_DIFF_MAX_CHARS)}`
           }
         ],
-        model: "llama-3.1-8b-instant",
+        model: GROQ_MODELS.fast,
+        ...reasoningParams(GROQ_MODELS.fast),
       });
 
       const aiReport = chatCompletion.choices[0]?.message?.content || "Analysis failed.";

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { checkUsageLimit } from "@/lib/usage";
+import { GROQ_MODELS, reasoningParams } from "@/lib/ai/groq";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -12,13 +13,13 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY;
 const GROQ_URL     = "https://api.groq.com/openai/v1/chat/completions";
 
 // Free tier
-const FREE_MODEL        = "llama-3.3-70b-versatile";
+const FREE_MODEL        = GROQ_MODELS.fast;
 const FREE_CONTEXT_SIZE = 6_000;
-const FREE_MAX_TOKENS   = 512;
+const FREE_MAX_TOKENS   = 1_024;
 
 // Pro tier  
-const PRO_MODEL        = "openai/gpt-oss-120b";
-const PRO_CONTEXT_SIZE = 20_000;
+const PRO_MODEL        = GROQ_MODELS.primary;
+const PRO_CONTEXT_SIZE = 14_000;
 const PRO_MAX_TOKENS   = 2_048;
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -143,6 +144,7 @@ ${contextText}`;
         messages: [{ role: "system", content: systemPrompt }, ...messages],
         temperature: 0.1,
         max_tokens: maxTokens,
+        ...reasoningParams(model),
         stream: true,
       }),
     });
