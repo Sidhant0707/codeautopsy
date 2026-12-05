@@ -306,6 +306,17 @@ export default function RepoChat({
           signal: abortControllerRef.current.signal,
         });
 
+        if (response.status === 429) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: (Date.now() + 1).toString(),
+              role: "ai",
+              content: "`[LIMIT REACHED: Please try again later or sign in.]`",
+            },
+          ]);
+          return;
+        }
         if (!response.ok) throw new Error("Network response was not ok");
         if (!response.body) throw new Error("No response body");
 

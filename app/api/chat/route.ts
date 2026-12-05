@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { createServerClient } from "@supabase/ssr";
+import { createClient } from "@/lib/supabase-server";
+import { ratelimitChatAnon } from "@/lib/ratelimit";
 import { checkUsageLimit } from "@/lib/usage";
-import { GROQ_MODELS, reasoningParams } from "@/lib/ai/groq";
+import {
+  GROQ_MODELS,
+  reasoningParams,
+  CHAT_MAX_MESSAGES,
+  CHAT_MAX_MESSAGE_CHARS,
+} from "@/lib/ai/groq";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -62,26 +67,17 @@ export async function POST(req: NextRequest) {
 
   // 3. Auth + plan check via Supabase
   let isPro = false;
+  let isSignedIn = false;
 
   try {
-    const cookieStore = await cookies();
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          get(name: string) {
-            return cookieStore.get(name)?.value;
-          },
-        },
-      }
-    );
+    const supabase = await createClient();
 
     const {
       data: { user },
     } = await supabase.auth.getUser();
 
     if (user) {
+      isSignedIn = true;
       // Fetch plan tier
       const { data: profile } = await supabase
         .from("profiles")
@@ -110,6 +106,15 @@ export async function POST(req: NextRequest) {
     console.warn("Auth check failed, treating as free user:", authErr);
   }
 
+  // Anonymous visitors are limited by IP so they cannot drain the API quota
+  if (!isSignedIn) {
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+    const { success } = await ratelimitChatAnon.limit(ip);
+    if (!success) {
+      return errorResponse("RATE_LIMIT_REACHED", 429);
+    }
+  }
+
   // 4. Select tier config
   const model       = isPro ? PRO_MODEL        : FREE_MODEL;
   const contextSize = isPro ? PRO_CONTEXT_SIZE : FREE_CONTEXT_SIZE;
@@ -130,6 +135,12 @@ definitively, say so clearly rather than guessing.
 REPOSITORY CONTEXT (JSON):
 ${contextText}`;
 
+  // Only recent user/assistant turns are accepted from the client
+  const history = messages
+    .filter((m) => (m?.role === "user" || m?.role === "assistant") && typeof m.content === "string")
+    .slice(-CHAT_MAX_MESSAGES)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, CHAT_MAX_MESSAGE_CHARS) }));
+
   // 6. Call Groq with streaming
   let groqRes: Response;
   try {
@@ -141,7 +152,7 @@ ${contextText}`;
       },
       body: JSON.stringify({
         model,
-        messages: [{ role: "system", content: systemPrompt }, ...messages],
+        messages: [{ role: "system", content: systemPrompt }, ...history],
         temperature: 0.1,
         max_tokens: maxTokens,
         ...reasoningParams(model),

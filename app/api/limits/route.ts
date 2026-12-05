@@ -2,8 +2,7 @@
 
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase-server";
 import { ratelimitFree, ratelimitAuth } from "@/lib/ratelimit";
 import { getUsageCount } from "@/lib/usage";
 import { isAdmin } from "@/lib/usage";
@@ -14,16 +13,7 @@ import {
 
 export async function GET() {
   try {
-    const cookieStore = await cookies();
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          get(name: string) { return cookieStore.get(name)?.value; },
-        },
-      }
-    );
+    const supabase = await createClient();
 
     const { data: { user } } = await supabase.auth.getUser();
     const userId   = user?.id;

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import Groq from "groq-sdk";
+import { isValidSignature, pullRequestApiUrl } from "@/lib/github/webhook";
 import { GROQ_MODELS, reasoningParams, PR_DIFF_MAX_CHARS } from "@/lib/ai/groq";
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
@@ -13,14 +14,28 @@ const SECRET_PATTERNS = [
   /AIza[0-9A-Za-z\-_]{35}/                 
 ];
 
+export const runtime = "nodejs";
+
 export async function POST(req: NextRequest) {
+  // Fail closed: without a secret we cannot tell GitHub from anyone else
+  const secret = process.env.GITHUB_WEBHOOK_SECRET;
+  if (!secret) {
+    console.error("GITHUB_WEBHOOK_SECRET is not set; rejecting webhook.");
+    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
+  }
+
   try {
+    const rawBody = await req.text();
+    if (!isValidSignature(rawBody, req.headers.get("x-hub-signature-256"), secret)) {
+      return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+    }
+
     const eventType = req.headers.get("x-github-event");
     if (eventType !== "pull_request") {
       return NextResponse.json({ message: "Ignored non-PR event" }, { status: 200 });
     }
 
-    const body = await req.json();
+    const body = JSON.parse(rawBody);
     const { action, pull_request, repository } = body;
 
     if (action === "opened" || action === "synchronize") {
@@ -28,9 +43,18 @@ export async function POST(req: NextRequest) {
       const repo = repository.name;
       const prNumber = pull_request.number;
 
-      const diffRes = await fetch(pull_request.diff_url, {
-        headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
+      const prUrl = pullRequestApiUrl(owner, repo, prNumber);
+      if (!prUrl) {
+        return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+      }
+
+      const diffRes = await fetch(prUrl, {
+        headers: {
+          Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+          Accept: "application/vnd.github.v3.diff",
+        },
       });
+      if (!diffRes.ok) throw new Error(`Diff fetch failed: ${diffRes.status}`);
       const diffText = await diffRes.text();
 
       const hasSecrets = SECRET_PATTERNS.some((pattern) => pattern.test(diffText));
