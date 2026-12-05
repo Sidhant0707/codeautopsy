@@ -11,12 +11,13 @@
     <img src="https://codeautopsy-lyart.vercel.app/api/badge?repo=Sidhant0707/codeautopsy&v=1" alt="CodeAutopsy Health" />
   </a>
 
-  <br/><br/>
+<br/><br/>
 <br/>
 <a href="https://codeautopsy-lyart.vercel.app">
-  <img src="https://img.shields.io/badge/⚡ Try it Live — codeautopsy--lyart.vercel.app-%230b1120?style=for-the-badge&logoColor=white" />
+<img src="https://img.shields.io/badge/⚡ Try it Live — codeautopsy--lyart.vercel.app-%230b1120?style=for-the-badge&logoColor=white" />
 </a>
 <br/>
+
 </div>
 
 ---
@@ -27,14 +28,14 @@ Understanding a large unfamiliar codebase takes hours. Reviewing a PR without kn
 
 Six analysis modules run on every repository:
 
-| Module | What it does |
-|--------|-------------|
-| **Blueprint Map** | Interactive dependency graph with 3 visualization modes — dependency flow, folder structure, codebase weight |
-| **Risk Radar** | Finds articulation points, bridge edges, circular dependencies, and orphaned code |
-| **Diagnostic Engine** | CFG analysis for unreachable code, missing error handling, and infinite loops |
-| **PR Impact** | Blast radius prediction before a change ships |
-| **Arch Insights** | Ranks files by architectural influence using PageRank and betweenness centrality |
-| **Read Docs** | Instant documentation and onboarding guide for any repo |
+| Module                | What it does                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Blueprint Map**     | Interactive dependency graph with 3 visualization modes — dependency flow, folder structure, codebase weight |
+| **Risk Radar**        | Finds articulation points, bridge edges, circular dependencies, and orphaned code                            |
+| **Diagnostic Engine** | CFG analysis for unreachable code, missing error handling, and infinite loops                                |
+| **PR Impact**         | Blast radius prediction before a change ships                                                                |
+| **Arch Insights**     | Ranks files by architectural influence using PageRank and betweenness centrality                             |
+| **Read Docs**         | Instant documentation and onboarding guide for any repo                                                      |
 
 ---
 
@@ -51,8 +52,9 @@ Fetches the full file tree in a single GitHub Git Trees API call. Filters noise 
 This is where the real work happens. Regex parsing extracts import/require statements across the codebase. A dependency adjacency list is constructed with local path resolution. Fan-in scores are computed to identify core utility modules. Files are ranked by architectural significance using Fan-in + Depth + Role weighting.
 
 The graph analysis uses:
+
 - **Tarjan's algorithm** — articulation point detection
-- **Brandes' algorithm** — betweenness centrality scoring  
+- **Brandes' algorithm** — betweenness centrality scoring
 - **PageRank** — architectural hub identification
 - **Force-directed layout** — interactive dependency visualization
 
@@ -107,17 +109,17 @@ jobs:
 
 ## Tech stack
 
-| Layer | Technology |
-|-------|------------|
-| Frontend | Next.js (App Router), TailwindCSS, Framer Motion |
-| Graph Visualization | React Flow, D3.js |
-| AI Analysis | Cerebras — Llama 3.3 70B |
-| Repo Chat | Groq — Llama 3.1 8B |
-| Data Fetching | GitHub REST API, Git Trees API |
-| Database & Auth | Supabase (PostgreSQL) |
-| Rate Limiting | Upstash Redis |
-| Diagrams | Mermaid.js |
-| Deployment | Vercel |
+| Layer               | Technology                                       |
+| ------------------- | ------------------------------------------------ |
+| Frontend            | Next.js (App Router), TailwindCSS, Framer Motion |
+| Graph Visualization | React Flow, D3.js                                |
+| AI Analysis         | Groq — GPT-OSS 120B                              |
+| Repo Chat           | Groq — GPT-OSS 20B (free), 120B (Pro)            |
+| Data Fetching       | GitHub REST API, Git Trees API                   |
+| Database & Auth     | Supabase (PostgreSQL)                            |
+| Rate Limiting       | Upstash Redis                                    |
+| Diagrams            | Mermaid.js                                       |
+| Deployment          | Vercel                                           |
 
 ---
 
@@ -134,7 +136,12 @@ Create `.env.local`:
 ```env
 GITHUB_TOKEN=your_github_token
 GITHUB_FALLBACK_TOKEN=your_fallback_token
-CEREBRAS_API_KEY=your_cerebras_api_key
+GROQ_API_KEY=your_groq_api_key
+GEMINI_API_KEY=your_gemini_api_key
+USE_CEREBRAS_FOR_ANALYSIS=true
+# Optional model overrides
+# GROQ_MODEL_PRIMARY=openai/gpt-oss-120b
+# GROQ_MODEL_FAST=openai/gpt-oss-20b
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 SUPABASE_SERVICE_KEY=your_supabase_service_key

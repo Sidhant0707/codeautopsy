@@ -56,7 +56,12 @@ export async function processAndStoreCodebase(
 
       if (!res.ok) {
         console.error("Gemini API Error:", await res.text());
-        continue; 
+        // A rejected key or project fails every batch, so stop immediately
+        if (res.status === 401 || res.status === 403) {
+          console.error(`Embedding aborted for ${repoUrl}: check GEMINI_API_KEY.`);
+          return;
+        }
+        continue;
       }
 
       const embeddingData = await res.json();

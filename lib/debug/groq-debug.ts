@@ -1,6 +1,7 @@
 // lib/debug/groq-debug.ts
 
 import { DebugContext, DebugResult } from "./types";
+import { GROQ_MODELS, reasoningParams } from "../ai/groq";
 
 export async function analyzeDebugWithGroq(
   input: DebugContext
@@ -87,7 +88,8 @@ Analyze the crash and return ONLY a valid JSON object with this exact structure:
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: "llama-3.1-8b-instant",
+          model: GROQ_MODELS.fast,
+          ...reasoningParams(GROQ_MODELS.fast),
           messages: [
             { role: "system", content: systemPrompt },
             {

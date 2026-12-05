@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { checkAiUsageLimit, insertAiUsage } from "@/lib/ai-usage";
+import { APIError } from "openai";
 
 export const runtime = "nodejs";
 
@@ -124,19 +125,20 @@ export async function POST(req: NextRequest) {
     // Background: accumulate full response and store in analyses row
     if (repoUrl) {
       (async () => {
-        const reader = storeStream.getReader();
-        const decoder = new TextDecoder();
-        const chunks: string[] = [];
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunks.push(decoder.decode(value, { stream: true }));
-        }
-
-        const fullResponse = chunks.join("");
-
         try {
+          const reader = storeStream.getReader();
+          const decoder = new TextDecoder();
+          const chunks: string[] = [];
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(decoder.decode(value, { stream: true }));
+          }
+
+          const fullResponse = chunks.join("");
+          JSON.parse(fullResponse); // never cache an incomplete answer
+
           const { error } = await supabase
             .from("analyses")
             .update({ ai_response: fullResponse })
@@ -171,6 +173,13 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error("AI Streaming Error:", error);
+    // Surface provider throttling distinctly from genuine server faults
+    if (error instanceof APIError && (error.status === 429 || error.status === 413)) {
+      return NextResponse.json(
+        { error: "AI_PROVIDER_LIMIT" },
+        { status: error.status },
+      );
+    }
     return NextResponse.json(
       { error: "Failed to generate AI analysis stream" },
       { status: 500 },
