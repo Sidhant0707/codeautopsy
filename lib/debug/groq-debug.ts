@@ -1,7 +1,7 @@
 // lib/debug/groq-debug.ts
 
 import { DebugContext, DebugResult } from "./types";
-import { GROQ_MODELS, reasoningParams } from "../ai/groq";
+import { GROQ_MODELS, reasoningParams, SOURCE_MAX_CHARS } from "../ai/groq";
 
 export async function analyzeDebugWithGroq(
   input: DebugContext
@@ -20,10 +20,13 @@ export async function analyzeDebugWithGroq(
   const url = "https://api.groq.com/openai/v1/chat/completions";
 
   // ── Build prompt ────────────────────────────────────────────────────────────
+  const charsPerFile = Math.floor(
+    SOURCE_MAX_CHARS / Math.max(input.relevant_code.length, 1)
+  );
   const codeSnippets = input.relevant_code
     .map((file) => {
       const marker = file.is_crash_site ? "🔴 CRASH SITE" : "";
-      return `=== ${file.file} ${marker} ===\n${file.content}`;
+      return `=== ${file.file} ${marker} ===\n${file.content.slice(0, charsPerFile)}`;
     })
     .join("\n\n");
 

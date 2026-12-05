@@ -11,7 +11,8 @@ export async function POST(req: Request) {
     }
 
     
-    const prData = await getPullRequestDiff(prUrl, process.env.GITHUB_TOKEN);
+    // Unauthenticated endpoint: never lend it our token, or it can read private PRs
+    const prData = await getPullRequestDiff(prUrl);
     const modifiedFiles = prData.modifiedFiles.map((f: { filename: string }) => f.filename);
 
     

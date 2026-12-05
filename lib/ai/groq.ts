@@ -22,3 +22,9 @@ export const ANALYSIS_LIMITS = {
 };
 
 export const PR_DIFF_MAX_CHARS = 12_000;
+export const SOURCE_MAX_CHARS = 12_000;
+export const MAX_COMPLETION_TOKENS = 3_000;
+
+// Chat history limits, so long conversations cannot outgrow the token limit
+export const CHAT_MAX_MESSAGES = 6;
+export const CHAT_MAX_MESSAGE_CHARS = 2_000;

@@ -1,5 +1,5 @@
 import { streamAnalyzeWithCerebras } from "@/lib/cerebras";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { checkAiUsageLimit, insertAiUsage } from "@/lib/ai-usage";
@@ -43,24 +43,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ── 3. Gate: usage limit ──────────────────────────────────────────────────
-    const { allowed, used, limit } = await checkAiUsageLimit(
-      supabase,
-      user.id,
-      user.email,
-    );
-
-    if (!allowed) {
-      return NextResponse.json(
-        { error: "AI_LIMIT_REACHED", used, limit },
-        { status: 402 },
-      );
-    }
-
-    // ── 4. Parse body ─────────────────────────────────────────────────────────
+    // ── 3. Parse body ─────────────────────────────────────────────────────────
     const body = await req.json();
     const {
       repoUrl,       // ← used for cache lookup
+      commitSha,     // ← a new commit needs a new analysis
       repoName,
       description,
       entryPoints,
@@ -70,13 +57,14 @@ export async function POST(req: NextRequest) {
       healthMetrics,
     } = body;
 
-    // ── 5. Cache check — skip Groq entirely if AI was already run for this repo
-    if (repoUrl) {
+    // ── 4. Cache check — a cached answer costs nothing, so it skips the usage gate
+    if (repoUrl && commitSha) {
       const { data: cached } = await supabase
         .from("analyses")
         .select("ai_response")
         .eq("repo_url", repoUrl)
         .eq("user_id", user.id)
+        .eq("commit_sha", commitSha)
         .not("ai_response", "is", null)
         .order("created_at", { ascending: false })
         .limit(1)
@@ -108,6 +96,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // ── 5. Gate: usage limit ──────────────────────────────────────────────────
+    const { allowed, used, limit } = await checkAiUsageLimit(
+      supabase,
+      user.id,
+      user.email,
+    );
+
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "AI_LIMIT_REACHED", used, limit },
+        { status: 402 },
+      );
+    }
+
     // ── 6. Stream AI response ─────────────────────────────────────────────────
     const responseStream = await streamAnalyzeWithCerebras(
       repoName,
@@ -122,46 +124,42 @@ export async function POST(req: NextRequest) {
     // ── 7. Tee the stream: client gets it live, we accumulate to cache ────────
     const [clientStream, storeStream] = responseStream.body!.tee();
 
-    // Background: accumulate full response and store in analyses row
-    if (repoUrl) {
-      (async () => {
-        try {
-          const reader = storeStream.getReader();
-          const decoder = new TextDecoder();
-          const chunks: string[] = [];
+    // Background: accumulate the full response and store it for this commit.
+    // after() keeps the serverless function alive until the work finishes.
+    if (repoUrl && commitSha) {
+      after(
+        (async () => {
+          try {
+            const fullResponse = await new Response(storeStream).text();
+            JSON.parse(fullResponse); // never cache an incomplete answer
 
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(decoder.decode(value, { stream: true }));
+            const { data: updated, error } = await supabase
+              .from("analyses")
+              .update({ ai_response: fullResponse })
+              .eq("repo_url", repoUrl)
+              .eq("user_id", user.id)
+              .eq("commit_sha", commitSha)
+              .select("id");
+
+            if (error) console.error("[ai] Cache store failed:", error.message);
+            else if (!updated?.length) console.warn("[ai] Cache store matched no rows");
+            else console.log("[ai] AI response cached for future calls");
+          } catch (err) {
+            console.error("[ai] Cache store threw:", err);
           }
-
-          const fullResponse = chunks.join("");
-          JSON.parse(fullResponse); // never cache an incomplete answer
-
-          const { error } = await supabase
-            .from("analyses")
-            .update({ ai_response: fullResponse })
-            .eq("repo_url", repoUrl)
-            .eq("user_id", user.id)
-            .order("created_at", { ascending: false })
-            .limit(1);
-
-          if (error) console.error("[ai] Cache store failed:", error.message);
-          else console.log("[ai] AI response cached for future calls");
-        } catch (err) {
-          console.error("[ai] Cache store threw:", err);
-        }
-      })();
+        })(),
+      );
     } else {
-      // No repoUrl — drain the tee'd branch so it doesn't block
+      // Nothing to cache under — release the tee'd branch
       storeStream.cancel();
     }
 
     // ── 8. Record usage after stream is kicked off ────────────────────────────
-    // Non-blocking — do not await, never fail the response
-    insertAiUsage(supabase, user.id, repoName ?? "unknown").catch((err) =>
-      console.error("[ai] Usage insert failed:", err),
+    // Non-blocking — never fails the response
+    after(
+      insertAiUsage(supabase, user.id, repoName ?? "unknown").catch((err) =>
+        console.error("[ai] Usage insert failed:", err),
+      ),
     );
 
     return new Response(clientStream, {

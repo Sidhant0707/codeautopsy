@@ -83,8 +83,9 @@ export function useAnalyzeData({
   // Pass swrData to the stream hook. It self-guards and will only open a
   // stream when `swrData.analysis === null`.
 
-  const { aiAnalysis, isAiStreaming, aiGateState } = useAiStream( 
+  const { aiAnalysis, isAiStreaming, aiGateState, aiError } = useAiStream(
     isLocal ? null : swrData,
+    repoUrl,
   );
 
   // ─── Unified Data Surface ───────────────────────────────────────────────────
@@ -96,18 +97,30 @@ export function useAnalyzeData({
     // The server may return `analysis: null` to signal client-side streaming.
     // We inject the live aiAnalysis (or a safe placeholder skeleton) so the
     // rest of the UI never needs to handle a null analysis field.
+    // Until the AI answers (or if it fails), show the statically computed
+    // health score instead of an empty 0/100 placeholder.
+    const placeholder = {
+      ...DEFAULT_ANALYSIS,
+      ...(aiError && { architecture_pattern: "Unavailable", what_it_does: aiError }),
+      health_status: {
+        ...DEFAULT_ANALYSIS.health_status,
+        ...swrData.healthMetrics,
+        refactor_plan: [],
+      },
+    };
+
     const resolvedAnalysis: Analysis =
       aiAnalysis != null
         ? (aiAnalysis as unknown as Analysis)
         : swrData.analysis !== null
           ? swrData.analysis
-          : (DEFAULT_ANALYSIS as unknown as Analysis);
+          : (placeholder as unknown as Analysis);
 
     return {
       ...swrData,
       analysis: resolvedAnalysis,
     } as RepoData;
-  }, [isLocal, localData, swrData, swrError, aiAnalysis]);
+  }, [isLocal, localData, swrData, swrError, aiAnalysis, aiError]);
 
   // ─── Error Derivation ───────────────────────────────────────────────────────
   // Strip the REQUIRE_GITHUB_AUTH sentinel — that path is handled via the

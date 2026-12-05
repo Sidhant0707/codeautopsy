@@ -13,6 +13,13 @@ export const ratelimitApiKey = new Ratelimit({
   prefix: "@upstash/ratelimit/api_key",  // separate prefix = separate bucket
 });
 
+export const ratelimitChatAnon = new Ratelimit({
+  redis: redis,
+  limiter: Ratelimit.slidingWindow(10, "24 h"),
+  analytics: true,
+  prefix: "@upstash/ratelimit/chat_anon",
+});
+
 export const ratelimitFree = new Ratelimit({
   redis: redis,
   limiter: Ratelimit.slidingWindow(3, "24 h"),

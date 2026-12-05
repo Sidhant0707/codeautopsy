@@ -138,6 +138,7 @@ GITHUB_TOKEN=your_github_token
 GITHUB_FALLBACK_TOKEN=your_fallback_token
 GROQ_API_KEY=your_groq_api_key
 GEMINI_API_KEY=your_gemini_api_key
+GITHUB_WEBHOOK_SECRET=random_string_also_set_in_github_webhook_settings
 USE_CEREBRAS_FOR_ANALYSIS=true
 # Optional model overrides
 # GROQ_MODEL_PRIMARY=openai/gpt-oss-120b

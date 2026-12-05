@@ -1,10 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GROQ_MODELS, reasoningParams } from "@/lib/ai/groq";
+import { GROQ_MODELS, reasoningParams, SOURCE_MAX_CHARS, MAX_COMPLETION_TOKENS } from "@/lib/ai/groq";
+import { createClient } from "@/lib/supabase-server";
+import { isAdmin } from "@/lib/usage";
 
-export const runtime = 'edge';
+export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   try {
+    // The UI hides this feature from free users; the server must enforce it too
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!isAdmin(user.email)) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("plan_tier")
+        .eq("id", user.id)
+        .single();
+      if (profile?.plan_tier !== "pro") {
+        return NextResponse.json({ error: "Pro plan required" }, { status: 403 });
+      }
+    }
+
     const { fileName, fileContent } = await req.json();
 
     if (!fileName || !fileContent) {
@@ -24,7 +43,7 @@ export async function POST(req: NextRequest) {
       
       FILE CONTENT:
       """
-      ${fileContent}
+      ${String(fileContent).slice(0, SOURCE_MAX_CHARS)}
       """
       
       REQUIREMENTS:
@@ -49,6 +68,7 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model: GROQ_MODELS.fast,
         ...reasoningParams(GROQ_MODELS.fast),
+        max_completion_tokens: MAX_COMPLETION_TOKENS,
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" }, 
         temperature: 0.1, 
