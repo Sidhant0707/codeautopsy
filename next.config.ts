@@ -17,9 +17,13 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
-        hostname: "lh3.googleusercontent.com", 
+        hostname: "lh3.googleusercontent.com",
       },
     ],
+  },
+  // Live X-ray copies these files into each sandbox; ship them with the route.
+  outputFileTracingIncludes: {
+    "/api/live/start": ["./public/live-runner/**/*"],
   },
 };
 

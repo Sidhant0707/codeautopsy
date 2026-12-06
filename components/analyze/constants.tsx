@@ -5,6 +5,7 @@ import {
   GitPullRequest,
   Target,
   Cpu,
+  Radar,
 } from "lucide-react";
 
 // ─── Framer Motion ────────────────────────────────────────────────────────────
@@ -20,6 +21,7 @@ export const TAB_CONFIG = [
   { id: "pr_impact" as const, icon: GitPullRequest, label: "PR Impact" },
   { id: "risk_radar" as const, icon: Target, label: "Risk Radar" },
   { id: "arch_insights" as const, icon: Cpu, label: "Arch Insights" },
+  { id: "live" as const, icon: Radar, label: "Live X-ray" },
 ] as const;
 
 export type TabType = (typeof TAB_CONFIG)[number]["id"];

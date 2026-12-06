@@ -102,6 +102,46 @@ Install link for users: `https://github.com/apps/<slug>/installations/new`.
 
 ---
 
+## Live X-ray (run the repo, watch the code work)
+
+The **Live X-ray** tab builds the repository in a private cloud sandbox and opens the running app inside CodeAutopsy. Click something in the app and a 3D replay shows the path that click took: the component that rendered the button, the handler, every function it called (with the real arguments and return values), the request, the server route and functions that handled it, and the queries sent to the database. Hovering the app in **Inspect** mode shows which file renders each element.
+
+How it works:
+
+1. `/api/live/start` creates an [E2B](https://e2b.dev) sandbox, downloads the repo at the analysed commit and starts `live-runner/src/runner.mjs` inside it.
+2. The runner installs dependencies, then starts the app's dev servers with a Babel transform that wraps the project's functions (not `node_modules`) and tags JSX elements with their source location. The page and the Node servers report calls, requests and queries as they happen.
+3. The browser receives the page's events over `postMessage` and the server's over a token-protected event stream, joins the two (W3C `traceparent`, or method + path + time), and replays each interaction in React Three Fiber.
+
+**Runs:** Next.js, Vite (React; in Vue and Svelte apps the `.js`/`.ts` code is traced, not the `.vue`/`.svelte` components), Create React App, and Node servers (Express, Fastify, Koa, Hono, NestJS, Hapi …) in JavaScript or TypeScript, with npm, pnpm, yarn or bun. Postgres, MySQL, Redis and MongoDB traffic is recognised. Apps start with the values from `.env.example` (no real secrets are copied in), so features that need external accounts may not work.
+
+### Setting it up (free tier)
+
+1. Create an E2B account (the Hobby plan is free, with a one-time usage credit) and copy an API key.
+2. Put the key in `.env.local` as `E2B_API_KEY=...`, then build the sandbox image once (Node 22, 2 vCPU, 4 GB) with `npm run live:template`. Without it, runs use E2B's smaller default image.
+3. Add `E2B_API_KEY` to Vercel (Production and Preview) and redeploy.
+
+```env
+E2B_API_KEY=e2b_...
+# Optional (defaults shown)
+# LIVE_E2B_TEMPLATE=codeautopsy-live
+# LIVE_RUNS_PER_DAY_FREE=3
+# LIVE_RUNS_PER_DAY_PRO=25
+# LIVE_MAX_SESSION_MS_FREE=1200000   # 20 minutes
+# LIVE_MAX_SESSION_MS_PRO=3000000    # 50 minutes (E2B Hobby sessions end at 1 hour)
+# LIVE_IDLE_TIMEOUT_MS=600000        # stop when the page hasn't checked in for 10 minutes
+# LIVE_PROVIDER=none                 # turn Live X-ray off
+```
+
+Runs are billed by E2B per second while a sandbox is alive; a sandbox stops when the user presses Stop, leaves the page, goes idle or reaches the session cap. Signed-in users get a daily number of runs and one sandbox at a time; a run that fails to start isn't counted.
+
+**Without E2B (local development only):** `LIVE_PROVIDER=local` runs the sandbox runner as a process on your own machine. It downloads the repository and runs its `npm install` and dev servers there, so only use it with repositories you trust. It is ignored in production builds.
+
+**Security notes:** GitHub tokens never enter the sandbox (for private repos the server fetches a short-lived download link). Sandbox URLs are created public but unguessable, because the browser loads the app and its event stream from them directly (E2B's private-URL header can't be sent from an iframe), and every request to the event endpoint also needs the session's token, `.env` files and keys are never served as source, the app runs in a sandboxed iframe, and sandboxes are tied to the user who started them.
+
+**Developing it:** the sandbox code lives in `live-runner/src` and is bundled into `public/live-runner/` by `npm run live:build` (this runs automatically before `dev` and `build`). `npm run live:test` tests the instrumentation; `lib/__tests__/live-xray.test.ts` covers trace joining and the 3D layout. `live-runner/fixtures/todo-vite-express` is a small app to try it on, and `public/live-demo/recording.json` is the recorded session behind "Watch a recorded demo".
+
+---
+
 ## GitHub Action
 
 Make your repository self-documenting. The CodeAutopsy Action automatically generates and injects a live architecture map into your README on every push.
@@ -141,6 +181,8 @@ jobs:
 | ------------------- | ------------------------------------------------ |
 | Frontend            | Next.js (App Router), TailwindCSS, Framer Motion |
 | Graph Visualization | React Flow, D3.js                                |
+| 3D Replay           | three.js, React Three Fiber, drei                |
+| Code Sandboxes      | E2B                                              |
 | AI Analysis         | Groq — GPT-OSS 120B                              |
 | Repo Chat           | Groq — GPT-OSS 20B (free), 120B (Pro)            |
 | Data Fetching       | GitHub REST API, Git Trees API                   |
@@ -180,6 +222,8 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 SUPABASE_SERVICE_KEY=your_supabase_service_key
 UPSTASH_REDIS_REST_URL=your_upstash_url
 UPSTASH_REDIS_REST_TOKEN=your_upstash_token
+# Live X-ray (optional), see "Live X-ray" above
+E2B_API_KEY=your_e2b_api_key
 ```
 
 ```bash

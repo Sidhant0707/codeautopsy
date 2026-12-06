@@ -16,6 +16,7 @@ const TAB_TOOLTIPS: Record<string, string> = {
     "Scores your codebase for security, complexity, and maintenance risk.",
   arch_insights:
     "Graph algorithms reveal critical files, stability zones, and dead code.",
+  live: "Run the repo in a sandbox, use the app, and watch each click travel through the code in 3D.",
 };
 
 interface AnalyzeTabBarProps {

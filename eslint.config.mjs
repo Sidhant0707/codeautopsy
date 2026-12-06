@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Live X-ray sandbox code (CommonJS for Node inside the sandbox) and its built copy.
+    "live-runner/**",
+    "public/live-runner/**",
   ]),
 ]);
 

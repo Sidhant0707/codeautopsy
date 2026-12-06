@@ -7,6 +7,7 @@ import { validateApiKey } from "@/lib/api-keys";
 import { ratelimitApiKey } from "@/lib/ratelimit";
 import { parseRepoUrl, GitHubAuthError } from "@/lib/github";
 import { runAstPipeline, PipelineError } from "@/lib/pipeline/ast-pipeline";
+import { firstAcceptedToken, rejectedTokensMessage } from "@/lib/github/token-check";
 
 const ANALYSIS_VERSION = 15; // keep in sync with app/api/analyze/route.ts
 
@@ -99,11 +100,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const githubToken = process.env.GITHUB_FALLBACK_TOKEN;
+  const picked = await firstAcceptedToken([
+    { token: process.env.GITHUB_FALLBACK_TOKEN, source: "GITHUB_FALLBACK_TOKEN" },
+    { token: process.env.GITHUB_TOKEN, source: "GITHUB_TOKEN" },
+  ]);
+  const githubToken = picked.token;
   if (!githubToken) {
     return NextResponse.json(
-      { error: "Server misconfiguration. Please contact support." },
-      { status: 500 },
+      { error: picked.rejected.length ? rejectedTokensMessage(picked.rejected) : "Server misconfiguration. Please contact support." },
+      { status: picked.rejected.length ? 503 : 500 },
     );
   }
 
