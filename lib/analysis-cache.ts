@@ -18,7 +18,7 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 
 const CACHE_TTL_HOURS = 24;
-const ANALYSIS_VERSION = 14; // keep in sync with app/api/analyze/route.ts
+const ANALYSIS_VERSION = 15; // keep in sync with app/api/analyze/route.ts
 
 // ── GitHub HEAD sha ────────────────────────────────────────────────────────A
 

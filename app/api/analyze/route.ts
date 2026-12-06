@@ -17,7 +17,8 @@ import {
 } from "@/lib/pipeline/ast-pipeline";
 import { GitHubAuthError } from "@/lib/github";
 
-const ANALYSIS_VERSION = 14;
+// v15: whole-repo graph, commit-SHA cache key, Python imports, import cycles
+const ANALYSIS_VERSION = 15;
 
 // ── SafeStream ────────────────────────────────────────────────────────────────
 class SafeStream {

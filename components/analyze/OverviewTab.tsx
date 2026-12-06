@@ -36,6 +36,7 @@ export default function OverviewTab({ data }: { data: RepoData }) {
   const onboardingGuide = data?.analysis?.onboarding_guide;
 
   const gradeColorMap: Record<string, string> = {
+    "N/A": "bg-slate-500/10 border-slate-500/30 text-slate-400",
     A: "bg-emerald-500/10 border-emerald-500/30 text-emerald-400",
     B: "bg-blue-500/10 border-blue-500/30 text-blue-400",
     C: "bg-amber-500/10 border-amber-500/30 text-amber-400",
@@ -43,6 +44,7 @@ export default function OverviewTab({ data }: { data: RepoData }) {
   };
 
   const gradeGlowMap: Record<string, string> = {
+    "N/A": "bg-slate-500",
     A: "bg-emerald-500",
     B: "bg-blue-500",
     C: "bg-amber-500",
@@ -105,7 +107,7 @@ export default function OverviewTab({ data }: { data: RepoData }) {
                     style={{ translateZ: 15 }}
                     className="text-xs font-mono font-bold uppercase tracking-widest mt-2 opacity-80"
                   >
-                    {score} / 100
+                    {grade === "N/A" ? "no import graph" : `${score} / 100`}
                   </motion.span>
                 </motion.div>
                 <div className="flex-1 space-y-4">
@@ -114,8 +116,9 @@ export default function OverviewTab({ data }: { data: RepoData }) {
                       {status}
                     </h2>
                     <p className="text-slate-400 text-sm">
-                      Based on live coupling, circular dependencies, and file
-                      bloat metrics.
+                      {grade === "N/A"
+                        ? "Imports could not be mapped for this language yet, so no grade is given."
+                        : "Based on import cycles, coupling, and file bloat metrics."}
                     </p>
                   </div>
                   <div className="pt-2 w-full flex justify-center md:justify-start">

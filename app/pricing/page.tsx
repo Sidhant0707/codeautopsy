@@ -84,13 +84,13 @@ const PRICING_PLANS: PricingPlan[] = [
   {
     name: "Intern", price: "$0", period: "/forever",
     description: "For learning, scouting, and lightweight repo analysis.",
-    features: ["10 autopsies / day", "Llama-3.3 70B engine", "Basic architecture maps"],
+    features: ["5 autopsies / day (3 without signing in)", "GPT-OSS models on Groq", "Full-repo architecture maps"],
     cta: "Get Started", isPrimary: false, status: "active", href: "/",
   },
   {
     name: "Specialist", price: "$2", period: "/mo",
     description: "For engineers using CodeAutopsy in daily work.",
-    features: ["100 autopsies / day", "Private repositories", "Advanced model routing", "Markdown exports", "Priority analysis queue"],
+    features: ["100 autopsies / day", "Private repositories (coming soon)", "Advanced model routing", "Markdown exports", "Larger repo chat context"],
     cta: "Upgrade to Specialist", isPrimary: true, status: "active", badge: "Early Access", href: "/pricing",
   },
   {
@@ -363,7 +363,7 @@ export default function PricingPage() {
         >
           {([
             { q: "What counts as an autopsy?", a: "Each unique repository analysis request counts as one autopsy." },
-            { q: "Do private repos need a token?", a: "Yes — Specialist users can provide a GitHub PAT to analyze private repositories." },
+            { q: "Can I analyze private repos?", a: "Coming soon: you'll install a CodeAutopsy GitHub App with read-only access to the repos you choose. No personal token needed." },
             { q: "What happens at the limit?", a: "Free users are paused until midnight UTC. No data is lost, no card required." },
           ] as const).map(({ q, a }) => (
             <div key={q}>

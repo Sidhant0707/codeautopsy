@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     const markdownSnippet = `
 <div align="center">
   <a href="https://codeautopsy-lyart.vercel.app/analyze?repo=${repoUrl}">
-    <img src="https://codeautopsy-lyart.vercel.app/api/badge?owner=${owner}&repo=${repo}" alt="CodeAutopsy Health Grade" />
+    <img src="https://codeautopsy-lyart.vercel.app/api/badge?repo=${owner}/${repo}" alt="CodeAutopsy Health Grade" />
   </a>
   <br />
   <em>Architecture mapped and analyzed by <a href="https://codeautopsy-lyart.vercel.app">CodeAutopsy</a>. Last commit scanned: <code>${commitSha?.substring(0, 7) || 'latest'}</code></em>

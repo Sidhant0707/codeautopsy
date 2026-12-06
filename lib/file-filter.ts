@@ -116,18 +116,20 @@ export function shouldSkipFile(
 }
 
 // ─── Layer 2: Graph node gate ─────────────────────────────────────────────────
-// Only files that can contain JS/TS import/require statements should enter
-// the dependency graph. Everything else gets fetched for LLM context only
+// Only files whose imports we can parse (JS/TS and Python) enter the
+// dependency graph. Everything else may be fetched for LLM context only
 // (if relevant) but never becomes a node.
 
 const JS_TS_EXTENSIONS = new Set([
   ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
 ]);
 
+const PYTHON_EXTENSIONS = new Set([".py"]);
+
 // These can reference JS/TS files via <script src> or require() — keep them
 // as graph nodes but with a lower weight.
 const WEAK_GRAPH_EXTENSIONS = new Set([
-  ".html", ".htm", ".vue", ".svelte", ".astro",
+  ".html", ".htm", ".vue", ".svelte", ".astro", ".mdx",
 ]);
 
 // Config files that are read for metadata but should NEVER be graph nodes
@@ -139,12 +141,12 @@ const CONFIG_ONLY_EXTENSIONS = new Set([
 
 // Non-JS languages — these files have zero JS import syntax.
 const NON_JS_EXTENSIONS = new Set([
-  ".py", ".rb", ".go", ".java", ".kt", ".kts", ".scala",
+  ".rb", ".go", ".java", ".kt", ".kts", ".scala",
   ".cs", ".cpp", ".cc", ".cxx", ".c", ".h", ".hpp",
   ".rs", ".swift", ".m", ".mm", ".php", ".lua", ".r",
   ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd",
   ".sql", ".graphql", ".gql", ".proto", ".thrift",
-  ".md", ".mdx", ".txt", ".rst", ".adoc",
+  ".md", ".txt", ".rst", ".adoc",
   ".css", ".scss", ".sass", ".less", ".styl",
 ]);
 
@@ -152,7 +154,7 @@ export type GraphNodeStrength = "strong" | "weak" | "none";
 
 /**
  * Returns whether a file should be a node in the dependency graph.
- * "strong" = JS/TS file with real import syntax
+ * "strong" = JS/TS or Python file with real import syntax
  * "weak"   = HTML/Vue/Svelte — may reference JS files
  * "none"   = cannot have JS imports; exclude from graph entirely
  */
@@ -163,7 +165,7 @@ export function getGraphNodeStrength(path: string): GraphNodeStrength {
 
   const ext = filename.slice(lastDot).toLowerCase();
 
-  if (JS_TS_EXTENSIONS.has(ext)) return "strong";
+  if (JS_TS_EXTENSIONS.has(ext) || PYTHON_EXTENSIONS.has(ext)) return "strong";
   if (WEAK_GRAPH_EXTENSIONS.has(ext)) return "weak";
   if (NON_JS_EXTENSIONS.has(ext)) return "none";
   if (CONFIG_ONLY_EXTENSIONS.has(ext)) return "none";
@@ -250,7 +252,7 @@ export function detectRepoType(paths: string[]): RepoTypeResult {
       langCounts[lang] = (langCounts[lang] ?? 0) + 1;
     }
 
-    if (JS_TS_EXTENSIONS.has(ext)) jsNodeCount++;
+    if (JS_TS_EXTENSIONS.has(ext) || PYTHON_EXTENSIONS.has(ext)) jsNodeCount++;
   }
 
   if (total === 0) {
@@ -274,9 +276,9 @@ export function detectRepoType(paths: string[]): RepoTypeResult {
     }
   }
 
-  // Combine typescript + javascript counts for the JS family ratio
+  // Languages whose imports we parse: TypeScript, JavaScript and Python
   const jsFamilyCount =
-    (langCounts["typescript"] ?? 0) + (langCounts["javascript"] ?? 0);
+    (langCounts["typescript"] ?? 0) + (langCounts["javascript"] ?? 0) + (langCounts["python"] ?? 0);
   const jsRatio = jsFamilyCount / total;
 
   // Determine if graphable
@@ -289,17 +291,17 @@ export function detectRepoType(paths: string[]): RepoTypeResult {
 
   if (!isGraphable) {
     if (jsNodeCount === 0) {
-      reason = `This appears to be a ${dominant} repository with no JavaScript/TypeScript files. Dependency graph requires JS/TS imports.`;
+      reason = `This appears to be a ${dominant} repository. Import graphs are currently built for JavaScript, TypeScript and Python.`;
     } else if (jsNodeCount < MIN_JS_FILES) {
-      reason = `Only ${jsNodeCount} JS/TS file(s) found — not enough to build a meaningful dependency graph.`;
+      reason = `Only ${jsNodeCount} JS/TS/Python file(s) found — not enough to build a meaningful dependency graph.`;
     } else {
-      reason = `JS/TS files make up only ${Math.round(jsRatio * 100)}% of this repo. The dependency graph would be mostly disconnected.`;
+      reason = `JS/TS/Python files make up only ${Math.round(jsRatio * 100)}% of this repo. The dependency graph would be mostly disconnected.`;
     }
   }
 
   // If mixed but still has enough JS — allow it but flag it
-  if (dominant !== "typescript" && dominant !== "javascript" && isGraphable) {
-    reason = `Mixed repo (dominant: ${dominant}). Only JS/TS files will appear in the dependency graph — ${jsNodeCount} of ${total} files.`;
+  if (dominant !== "typescript" && dominant !== "javascript" && dominant !== "python" && isGraphable) {
+    reason = `Mixed repo (dominant: ${dominant}). Only JS/TS/Python files will appear in the dependency graph — ${jsNodeCount} of ${total} files.`;
   }
 
   return {

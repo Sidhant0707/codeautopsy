@@ -5,7 +5,12 @@ import {
   fetchRepoMeta,
   fetchRepoTree,
   fetchFileContent,
+  fetchLatestCommitSha,
 } from "@/lib/github";
+import { fetchRepoSnapshot, SnapshotError, type RepoSnapshot } from "@/lib/github/snapshot";
+import { isAliasConfigFile } from "@/lib/resolve-aliases";
+import { detectEntryPoints, isRunnableScript } from "@/lib/entry-points";
+import { findImportCycles } from "@/lib/algorithms/cycles";
 import { classifyAndScoreFiles, getTopFiles } from "@/lib/repo-parser";
 import {
   buildDependencyGraph,
@@ -14,10 +19,11 @@ import {
   getBlastRadiusTargets,
   getFilesByDepth,
 } from "@/lib/dependency-graph";
-import { calculateHealthGrade } from "@/lib/analyzer/health";
+import { calculateHealthGrade, countHubFiles } from "@/lib/analyzer/health";
 import {
   shouldSkipFile,
   filterGraphFiles,
+  isGraphNode,
   detectRepoType,
   assessGraphQuality,
 } from "@/lib/file-filter";
@@ -28,11 +34,16 @@ import {
   type CFGResult,
 } from "@/lib/cfg-builder";
 
-const IGNORE_PATTERNS = [
+// Matched against whole folder names, so "lib/buildGraph.ts" or
+// "src/distance.ts" are not mistaken for build output.
+const IGNORE_DIRECTORIES = new Set([
   "node_modules", "dist", "build", ".next", ".git", "coverage",
-  "__pycache__", ".yarn", "vendor", "package-lock.json", "yarn.lock",
-  "pnpm-lock.yaml", "repomix-output.xml",
-] as const;
+  "__pycache__", ".yarn", "vendor",
+]);
+
+const IGNORE_FILENAMES = new Set([
+  "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "repomix-output.xml",
+]);
 
 const IGNORE_EXTENSIONS = [
   ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico",
@@ -48,8 +59,14 @@ const MAX_LOCAL_SIZE_BYTES  = 2_000_000;
 const MAX_FETCH_CONCURRENCY = 6;
 const FETCH_TIMEOUT_MS      = 8_000;
 const MAX_FILE_LINES        = 500;
-const MAX_FILES_TO_FETCH    = 60;
-const MAX_FILES_IN_RESULT   = 15;
+const MAX_FILES_TO_FETCH    = 60;   // fallback path only (one request per file)
+const MAX_CONFIG_FILES      = 20;   // fallback path: tsconfig/jsconfig/package.json
+const MAX_FILES_IN_RESULT   = 20;
+const MAX_CYCLES_IN_RESULT  = 50;
+// Source files are read for their imports up to this size. Bigger files used to
+// be dropped entirely, which hid everything they import (e.g. a 370 KB App.tsx).
+const MAX_SOURCE_FILE_BYTES = 1_000_000;
+const MAX_CFG_FILE_CHARS    = 100_000;
 const LARGE_FILE_BYTES      = 15_000;
 const BLAST_RADIUS_TOP_N    = 3;
 const COVERAGE_GAP_TOP_N    = 10;
@@ -106,22 +123,40 @@ export type TestCoverageMap = Record<
   { isTested: boolean; testFiles: string[] }
 >;
 
+export interface AnalysisCoverage {
+  /** tarball = whole repo in one request; api = per-file fallback; upload = local files */
+  source: "tarball" | "api" | "upload";
+  filesInRepo: number;
+  /** JS/TS/Python/HTML files whose imports were read */
+  sourceFilesRead: number;
+  /** True if some source files were not read because of size limits */
+  truncated: boolean;
+}
+
 export interface PipelineResult {
   owner: string;
   repo: string;
+  /** Cache key. Holds the commit SHA (kept under this name for existing callers). */
   branch: string;
+  commitSha: string;
+  defaultBranch: string;
   description: string;
   stars: number;
   language: string;
   totalFiles: number;
   entryPoints: string[];
+  /** Every file loaded directly by a framework/tool; used for dead-code detection. */
+  allEntryPoints: string[];
   dependencyGraph: Record<string, string[]>;
   fanIn: Record<string, number>;
   mermaidDiagram: string;
   fileContents: FileContent[];
   fileMetrics: FileMetric[];
   healthMetrics: ReturnType<typeof calculateHealthGrade>;
-  testCoverageMap: TestCoverageMap;
+  /** Groups of files that import each other in a loop. */
+  importCycles: string[][];
+  /** Not stored any more (nothing reads it; it was ~12% of the result). */
+  testCoverageMap?: TestCoverageMap;
   coverageGaps: CoverageGap[];
   topFilesForGroq: Array<{ path: string; role: string }>;
   blastRadiusTargets: string[];
@@ -136,6 +171,7 @@ export interface PipelineResult {
     diagnosis: string;
     edgeCount: number;
   };
+  analysisCoverage: AnalysisCoverage;
   analysis: null;
   cached?: true;
 }
@@ -189,10 +225,40 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 function isIgnoredFile(path: string): boolean {
+  const segments = path.split("/");
+  const filename = segments[segments.length - 1];
   return (
-    IGNORE_PATTERNS.some((p) => path.includes(p)) ||
+    segments.slice(0, -1).some((s) => IGNORE_DIRECTORIES.has(s)) ||
+    IGNORE_FILENAMES.has(filename) ||
     IGNORE_EXTENSIONS.some((ext) => path.endsWith(ext))
   );
+}
+
+/** Which files from the repository archive we keep in memory. */
+function wantsContent(path: string, size: number): boolean {
+  if (isIgnoredFile(path) || shouldSkipFile(path) || size > MAX_SOURCE_FILE_BYTES) return false;
+  if (isGraphNode(path)) return true;
+  // Configs are small; cap them like before so a huge generated JSON isn't read.
+  return (isAliasConfigFile(path) || /(^|\/)package\.json$/.test(path)) && !shouldSkipFile(path, size);
+}
+
+/**
+ * Picks the file contents stored with the result (used for the AI summary and
+ * test generation), in the order given, then any other source files.
+ */
+function selectResultFiles(all: FileContent[], orderedPaths: string[]): FileContent[] {
+  const byPath = new Map(all.map((f) => [f.path, f]));
+  const chosen: FileContent[] = [];
+  const seen = new Set<string>();
+  const rest = all.filter((f) => isGraphNode(f.path)).map((f) => f.path);
+  for (const path of [...orderedPaths, ...rest]) {
+    const file = byPath.get(path);
+    if (!file || seen.has(path)) continue;
+    seen.add(path);
+    chosen.push({ path, content: truncateToLines(file.content, MAX_FILE_LINES) });
+    if (chosen.length >= MAX_FILES_IN_RESULT) break;
+  }
+  return chosen;
 }
 
 function isConfigFile(path: string): boolean {
@@ -437,14 +503,21 @@ export async function runAstPipeline(
   const { repoUrl, githubToken, isLocal, localFiles, checkCache } = params;
 
   let allFileContents: FileContent[] = [];
-  let owner       = "Local";
-  let repo        = "Project";
-  let commitSha   = "local-upload";
-  let description = "Locally uploaded codebase";
-  let stars       = 0;
-  let language    = "Mixed";
+  let owner         = "Local";
+  let repo          = "Project";
+  let commitSha     = "local-upload";
+  let defaultBranch = "local";
+  let description   = "Locally uploaded codebase";
+  let stars         = 0;
+  let language      = "Mixed";
   let filteredPaths: string[]   = [];
   let fileMetrics: FileMetric[] = [];
+  let coverage: AnalysisCoverage = {
+    source: "upload",
+    filesInRepo: 0,
+    sourceFilesRead: 0,
+    truncated: false,
+  };
 
   if (isLocal && localFiles != null) {
     if (localFiles.length > MAX_LOCAL_FILES) {
@@ -471,16 +544,17 @@ export async function runAstPipeline(
       size: f.content.length,
     }));
 
-    // FIX 5: Detect language for local uploads.
-    // Previously `language` was left as "Mixed" for every local upload because
-    // `detectRepoType` was only called in the remote branch.  Run the same
-    // detection here so downstream consumers (UI, LLM prompts) get an accurate
-    // language label for local codebases too.
     const localRepoType = detectRepoType(filteredPaths);
     language = localRepoType.language;
     if (localRepoType.reason) {
       console.info(`[ast-pipeline] Local repo note: ${localRepoType.reason}`);
     }
+    coverage = {
+      source: "upload",
+      filesInRepo: coerced.length,
+      sourceFilesRead: coerced.filter((f) => isGraphNode(f.path)).length,
+      truncated: false,
+    };
 
   } else {
     const parsed = parseRepoUrl(repoUrl);
@@ -493,22 +567,16 @@ export async function runAstPipeline(
 
     const meta = await fetchRepoMeta(owner, repo, githubToken);
 
-    // FIX 6: `meta.default_branch` is the branch *name* (e.g. "main"), not a
-    // commit SHA.  Using a branch name as a cache key means the cache is only
-    // invalidated when the default branch itself is renamed — never when new
-    // commits land.  To properly invalidate on every push you would need to
-    // call the Commits API and use the latest SHA instead.
-    // The variable is renamed `defaultBranch` to make the intent explicit;
-    // `commitSha` (used by `checkCache` and returned as `branch`) is kept as
-    // the public API surface to avoid a larger refactor, but a TODO is left to
-    // track the real fix.
-    // TODO: replace `meta.default_branch` with the latest commit SHA from
-    //   GET /repos/{owner}/{repo}/commits/{branch} to get proper cache invalidation.
-    const defaultBranch = String(meta.default_branch);
-    commitSha   = defaultBranch;
-    description = String(meta.description     ?? "");
-    stars       = Number(meta.stargazers_count ?? 0);
-    language    = String(meta.language         ?? "");
+    defaultBranch = String(meta.default_branch);
+    description   = String(meta.description     ?? "");
+    stars         = Number(meta.stargazers_count ?? 0);
+    language      = String(meta.language         ?? "");
+
+    // Cache key = the commit the default branch points to, so every new
+    // commit produces a fresh analysis. Falls back to the branch name only if
+    // GitHub can't be asked (old behaviour).
+    commitSha =
+      (await fetchLatestCommitSha(owner, repo, defaultBranch, githubToken)) ?? defaultBranch;
 
     if (checkCache) {
       try {
@@ -519,62 +587,96 @@ export async function runAstPipeline(
       }
     }
 
-    const treeData = await fetchRepoTree(owner, repo, defaultBranch, githubToken);
-    const rawTreeFiles = (
-      treeData.tree as Array<{ type: string; path: string; size?: number }>
-    ).filter((f) => f.type === "blob" && !isIgnoredFile(f.path));
+    // ── Preferred: whole repository in one request ─────────────────────────
+    let snapshot: RepoSnapshot | null = null;
+    try {
+      snapshot = await fetchRepoSnapshot({
+        owner,
+        repo,
+        ref: commitSha,
+        token: githubToken,
+        wantContent: wantsContent,
+      });
+    } catch (err) {
+      const reason = err instanceof SnapshotError ? err.reason : "unknown";
+      console.warn(
+        `[ast-pipeline] Tarball unavailable (${reason}); falling back to per-file fetch:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
 
-    const validFiles = rawTreeFiles.filter(
-      (f) => !shouldSkipFile(f.path, f.size),
-    );
+    if (snapshot) {
+      const validFiles = snapshot.entries.filter(
+        // No size limit here: big files still count in metrics and the graph.
+        (f) => !isIgnoredFile(f.path) && !shouldSkipFile(f.path),
+      );
+      filteredPaths = validFiles.map((f) => f.path);
+      fileMetrics   = validFiles.map((f) => ({ path: f.path, size: f.size }));
+      allFileContents = snapshot.files;
+      coverage = {
+        source: "tarball",
+        filesInRepo: snapshot.entries.length,
+        sourceFilesRead: snapshot.files.filter((f) => isGraphNode(f.path)).length,
+        truncated: snapshot.truncated,
+      };
+    } else {
+      // ── Fallback: tree + the highest-scoring files, one request each ───────
+      const treeData = await fetchRepoTree(owner, repo, commitSha, githubToken);
+      const treeBlobs = (
+        treeData.tree as Array<{ type: string; path: string; size?: number }>
+      ).filter((f) => f.type === "blob");
+      const rawTreeFiles = treeBlobs.filter((f) => !isIgnoredFile(f.path));
 
-    filteredPaths = validFiles.map((f) => f.path);
-    fileMetrics   = validFiles.map((f) => ({
-      path: f.path,
-      size: f.size ?? 0,
-    }));
+      const validFiles = rawTreeFiles.filter(
+        (f) => !shouldSkipFile(f.path),
+      );
 
-    // ── Repo type detection ─────────────────────────────────────────────
-    // Never hard-block. All repos get processed.
-    // detectRepoType gives us the dominant language and a warning message
-    // for sparse repos — the UI uses graphQuality to decide what to render.
+      filteredPaths = validFiles.map((f) => f.path);
+      fileMetrics   = validFiles.map((f) => ({
+        path: f.path,
+        size: f.size ?? 0,
+      }));
+
+      const scoredFiles = classifyAndScoreFiles(filteredPaths);
+      boostEntryPointScores(scoredFiles);
+      const topFiles = getTopFiles(scoredFiles, MAX_DEPTH_NODES);
+
+      // Alias configs and package manifests are tiny but decide how imports resolve.
+      const configFiles = filteredPaths
+        .filter((p) => isAliasConfigFile(p) || /(^|\/)package\.json$/.test(p))
+        .slice(0, MAX_CONFIG_FILES)
+        .map((path) => ({ path, role: "config" }));
+
+      const graphCandidates = [
+        ...configFiles,
+        ...filterGraphFiles(topFiles.slice(0, MAX_FILES_TO_FETCH)).map((f) => ({
+          path: f.path,
+          role: (f as { path: string; role: string; score: number }).role,
+        })),
+      ];
+
+      allFileContents = await fetchFilesWithConcurrencyLimit(
+        graphCandidates,
+        owner,
+        repo,
+        githubToken,
+      );
+
+      const graphFilesInRepo = filteredPaths.filter((p) => isGraphNode(p)).length;
+      const graphFilesRead   = allFileContents.filter((f) => isGraphNode(f.path)).length;
+      coverage = {
+        source: "api",
+        filesInRepo: treeBlobs.length,
+        sourceFilesRead: graphFilesRead,
+        truncated: graphFilesRead < graphFilesInRepo,
+      };
+    }
+
     const repoType = detectRepoType(filteredPaths);
     language = repoType.language; // use detected language, not GitHub's guess
-
     if (repoType.reason) {
       console.info(`[ast-pipeline] Repo note: ${repoType.reason}`);
     }
-
-    const scoredFiles = classifyAndScoreFiles(filteredPaths);
-    boostEntryPointScores(scoredFiles);
-
-    const topFiles = getTopFiles(scoredFiles, MAX_DEPTH_NODES);
-
-    // Always include tsconfig for alias resolution in JS/TS repos
-    const tsconfigEntry = scoredFiles.find(
-      (f) =>
-        f.path === "tsconfig.json" || f.path === "src/tsconfig.json",
-    );
-    if (
-      tsconfigEntry &&
-      !topFiles.some((f) => f.path === tsconfigEntry.path)
-    ) {
-      topFiles.unshift(tsconfigEntry);
-    }
-
-    // Only fetch files that can contain import statements.
-    // filterGraphFiles removes .md, .yml, .css, .txt etc.
-    // This keeps fetches fast and graph nodes meaningful.
-    const graphCandidates = filterGraphFiles(
-      topFiles.slice(0, MAX_FILES_TO_FETCH),
-    ).map(f => ({ path: f.path, role: (f as { path: string; role: string; score: number }).role }));
-
-    allFileContents = await fetchFilesWithConcurrencyLimit(
-      graphCandidates,
-      owner,
-      repo,
-      githubToken,
-    );
   }
 
   if (allFileContents.length === 0) {
@@ -598,9 +700,19 @@ export async function runAstPipeline(
   const mermaidDiagram  = graphToMermaid(dependencyGraph, entryPoints);
   const blastRadiusTargets = getBlastRadiusTargets(fanIn, BLAST_RADIUS_TOP_N);
 
+  // Every file a framework or tool loads directly — dead-code detection
+  // walks the graph from all of these, not just the 5 shown in the UI.
+  const packageJsons   = allFileContents.filter((f) => /(^|\/)package\.json$/.test(f.path));
+  const runnable       = allFileContents.filter((f) => isRunnableScript(f.path, f.content)).map((f) => f.path);
+  const allEntryPoints = detectEntryPoints(Object.keys(dependencyGraph), packageJsons, runnable);
+  // Cycles only count imports that run at load time (not `import type`,
+  // dynamic import() or Python imports inside functions / TYPE_CHECKING).
+  const runtimeGraph   = sanitizeDependencyGraph(
+    buildDependencyGraph(allFileContents, filteredPaths, { runtimeOnly: true }),
+  );
+  const importCycles   = findImportCycles(runtimeGraph);
+
   // ── Graph quality assessment ──────────────────────────────────────────
-  // Tells the UI whether to render ArchitectureMap or show a fallback.
-  // Never crashes — always returns a result.
   const graphQualityResult = assessGraphQuality(dependencyGraph);
   const graphQuality = {
     isUseful:      graphQualityResult.isUseful,
@@ -609,17 +721,16 @@ export async function runAstPipeline(
     edgeCount:     graphQualityResult.edgeCount,
   };
 
-  const fanInValues     = Object.values(fanIn);
-  const maxFanIn        = fanInValues.length > 0 ? Math.max(...fanInValues) : 0;
   const largeFilesCount = fileMetrics.filter(
     (f) => f.size > LARGE_FILE_BYTES,
   ).length;
 
   const healthMetrics = calculateHealthGrade({
     totalFiles: filteredPaths.length,
-    circularDependencies: 0,
-    maxFanIn,
+    circularDependencies: importCycles.length,
+    hubFiles: countHubFiles(dependencyGraph),
     largeFilesCount,
+    graphAvailable: graphQuality.edgeCount > 0,
   });
 
   const testCoverageMap = generateTestCoverageMap(filteredPaths);
@@ -651,14 +762,18 @@ export async function runAstPipeline(
     });
 
   const betweennessResult = computeBetweenness(dependencyGraph, true);
+  // Rounded and zeros dropped to keep stored results small; the UI's lowest
+  // threshold is 0.01, and a missing file reads as 0.
   const betweennessScores: Record<string, number> = Object.fromEntries(
-  betweennessResult.scores,
-);
+    [...betweennessResult.scores]
+      .map(([file, score]) => [file, Math.round(score * 10_000) / 10_000] as const)
+      .filter(([, score]) => score > 0),
+  );
 
   // CFG analysis only makes sense for JS/TS files
   const cfgFindings = analyzeCFGBatch(
-    allFileContents.filter((f) =>
-      /\.[jt]sx?$/.test(f.path),
+    allFileContents.filter(
+      (f) => /\.[jt]sx?$/.test(f.path) && f.content.length <= MAX_CFG_FILE_CHARS,
     ),
     pageRankScores,
     CFG_TOP_N_FILES,
@@ -669,18 +784,27 @@ export async function runAstPipeline(
     owner,
     repo,
     branch:      commitSha,
+    commitSha,
+    defaultBranch,
     description,
     stars,
     language,
     totalFiles:  filteredPaths.length,
     entryPoints,
+    allEntryPoints,
     dependencyGraph,
     fanIn,
     mermaidDiagram,
-    fileContents: allFileContents.slice(0, MAX_FILES_IN_RESULT),
+    fileContents: selectResultFiles(allFileContents, [
+      ...topFilesForGroq.map((f) => f.path),
+      ...coverageGaps.map((g) => g.file),
+      ...Object.entries(pageRankScores)
+        .sort(([, a], [, b]) => b - a)
+        .map(([path]) => path),
+    ]),
     fileMetrics,
     healthMetrics,
-    testCoverageMap,
+    importCycles: importCycles.slice(0, MAX_CYCLES_IN_RESULT),
     coverageGaps,
     topFilesForGroq,
     blastRadiusTargets: blastRadiusTargets.map((t) => t.file),
@@ -689,6 +813,7 @@ export async function runAstPipeline(
     cfgFindings,
     cfgSummary,
     graphQuality,
+    analysisCoverage: coverage,
     analysis: null,
   };
 }

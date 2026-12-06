@@ -109,9 +109,24 @@ export function useAnalyzeData({
       },
     };
 
+    // The grade always comes from the static analysis (same as the README
+    // badge); the AI only contributes the refactor plan.
+    const withStaticGrade = (analysis: Analysis): Analysis =>
+      swrData.healthMetrics
+        ? {
+            ...analysis,
+            health_status: {
+              refactor_plan: analysis.health_status?.refactor_plan ?? [],
+              grade: swrData.healthMetrics.grade,
+              score: swrData.healthMetrics.score,
+              status: swrData.healthMetrics.status,
+            },
+          }
+        : analysis;
+
     const resolvedAnalysis: Analysis =
       aiAnalysis != null
-        ? (aiAnalysis as unknown as Analysis)
+        ? withStaticGrade(aiAnalysis as unknown as Analysis)
         : swrData.analysis !== null
           ? swrData.analysis
           : (placeholder as unknown as Analysis);

@@ -14,20 +14,25 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const repoParam = searchParams.get("repo");
+    const ownerParam = searchParams.get("owner");
 
     if (!repoParam) {
       return new NextResponse("Missing repo parameter", { status: 400 });
     }
 
-    
-    const repoPath = repoParam.replace("https://github.com/", "").replace(".git", "");
-    const repoUrl = `https://github.com/${repoPath}`;
+    // Accepts ?repo=owner/name, ?repo=https://github.com/owner/name,
+    // or ?owner=owner&repo=name (the format the GitHub Action sync uses).
+    const repoPath = (ownerParam ? `${ownerParam}/${repoParam}` : repoParam)
+      .replace(/^https?:\/\/github\.com\//i, "")
+      .replace(/\.git$/i, "")
+      .replace(/\/+$/, "");
 
-    // Look up the latest analysis for this repository
+    // repo_name is stored lowercased as "owner/name", so it matches no matter
+    // how the URL was typed when the repo was analysed.
     const { data: cached } = await supabase
       .from("analyses")
       .select("result_json")
-      .eq("repo_url", repoUrl)
+      .eq("repo_name", repoPath.toLowerCase())
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -41,8 +46,9 @@ export async function GET(req: NextRequest) {
     
     if (cached?.result_json?.healthMetrics) {
       const metrics = cached.result_json.healthMetrics;
-      grade = metrics.grade;
-      score = metrics.score.toString();
+      // "N/A" (no import graph) doesn't fit the grade box; show a dash instead.
+      grade = metrics.grade === "N/A" ? "-" : metrics.grade;
+      score = metrics.grade === "N/A" ? "-" : String(metrics.score);
       statusText = metrics.status || "Analyzed";
 
       

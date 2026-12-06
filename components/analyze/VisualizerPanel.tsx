@@ -1,9 +1,11 @@
 // components/analyze/VisualizerPanel.tsx
 "use client";
 
+import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { Layers } from "lucide-react";
 import dynamic from "next/dynamic";
+import { selectDisplaySubgraph } from "@/lib/graph/display-subgraph";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { MAP_VIEW_CONFIG, MapViewType } from "@/components/analyze/constants";
 import { RepoData } from "@/lib/types/analyze";
@@ -32,6 +34,9 @@ const MAP_VIEW_TOOLTIPS: Record<string, string> = {
     "File sizes as colored blocks. Bigger block = larger file. Red = top 10% by size.",
 };
 
+// Stable empty default so the memoised subgraph (and the map layout) isn't rebuilt every render.
+const NO_FILES: string[] = [];
+
 interface VisualizerPanelProps {
   data: RepoData;
   mapView: MapViewType;
@@ -44,9 +49,19 @@ export default function VisualizerPanel({
   data,
   mapView,
   onMapViewChange,
-  prChangedFiles = [],
+  prChangedFiles = NO_FILES,
   betweennessScores = {}, // NEW
 }: VisualizerPanelProps) {
+  // Large repos: draw the most connected files only, so the map stays responsive.
+  const display = useMemo(
+    () =>
+      selectDisplaySubgraph(data.dependencyGraph ?? {}, {
+        keep: [...prChangedFiles, ...(data.entryPoints ?? [])],
+        pageRank: data.pageRankScores,
+      }),
+    [data.dependencyGraph, data.entryPoints, data.pageRankScores, prChangedFiles],
+  );
+
   return (
     <motion.div
       key="visualizer"
@@ -76,6 +91,16 @@ export default function VisualizerPanel({
                   🔶 orange ring = high betweenness
                 </span>
               )}
+            {mapView === "graph" && data.analysisCoverage?.truncated && (
+              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-md border border-amber-500/30 text-amber-400 bg-amber-500/10">
+                Partial scan
+              </span>
+            )}
+            {mapView === "graph" && display.shown < display.total && (
+              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-md border border-white/10 text-slate-400 bg-white/5">
+                Top {display.shown} of {display.total} files
+              </span>
+            )}
           </div>
         </div>
 
@@ -111,12 +136,13 @@ export default function VisualizerPanel({
             data.dependencyGraph &&
             Object.keys(data.dependencyGraph).length > 0 ? (
               <ArchitectureMap
-                dependencyGraph={data.dependencyGraph}
+                dependencyGraph={display.graph}
                 entryPoints={data.entryPoints}
                 fileMetrics={data.fileMetrics}
                 prChangedFiles={prChangedFiles}
                 pageRankScores={data.pageRankScores ?? {}}
                 betweennessScores={betweennessScores} // NEW
+                importCycles={data.importCycles}
               />
             ) : (
               <div className="w-full h-full bg-[#0e0e0e] flex flex-col items-center justify-center p-4 text-center">

@@ -8,7 +8,7 @@ import { ratelimitApiKey } from "@/lib/ratelimit";
 import { parseRepoUrl, GitHubAuthError } from "@/lib/github";
 import { runAstPipeline, PipelineError } from "@/lib/pipeline/ast-pipeline";
 
-const ANALYSIS_VERSION = 14;
+const ANALYSIS_VERSION = 15; // keep in sync with app/api/analyze/route.ts
 
 const PIPELINE_ERROR_STATUS: Record<string, number> = {
   INVALID_REPO_URL:  400,
@@ -148,7 +148,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           repo:       repoUrl,
           owner:      result.owner,
           name:       result.repo,
-          branch:     result.branch,
+          // Older cached rows have no defaultBranch; their `branch` was the name.
+          branch:     result.defaultBranch ?? result.branch,
+          commitSha:  result.commitSha ?? null,
           stars:      result.stars,
           language:   result.language,
           analyzedAt: new Date().toISOString(),
