@@ -85,14 +85,7 @@ export default function ChatPanel({
             {/* Chat content */}
             <div className="flex-1 min-h-0 bg-transparent">
               <ErrorBoundary fallbackMessage="Copilot encountered a critical error.">
-                <RepoChat
-                  repoContext={
-                    data as unknown as {
-                      repo?: string;
-                      [key: string]: string | undefined;
-                    }
-                  }
-                />
+                <RepoChat repoContext={data} />
               </ErrorBoundary>
             </div>
           </motion.div>

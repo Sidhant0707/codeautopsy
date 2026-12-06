@@ -2,7 +2,7 @@
 
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useState, useRef, useEffect, memo, useCallback } from "react";
+import { useState, useRef, useEffect, memo, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Terminal,
@@ -16,11 +16,13 @@ import {
   Copy,
   Check,
 } from "lucide-react";
+import { rankFilesForQuestion, type RepoIndex } from "@/lib/chat/retrieval";
+import type { RepoData } from "@/lib/types/analyze";
 
-interface RepoContextType {
-  repo?: string;
-  [key: string]: string | undefined;
-}
+/** How many files the browser proposes; the server caps this by plan (5 free, 8 Pro). */
+const FILES_PER_QUESTION = 8;
+
+type ChatMsg = { id: string; role: "user" | "ai"; content: string; sources?: string[] };
 
 // --- PRINCIPAL UPGRADE: Extract Constants (No Re-allocation) ---
 const QUICK_SCRIPTS = [
@@ -115,7 +117,7 @@ const Message = memo(
     msg,
     isStreaming,
   }: {
-    msg: { id: string; role: "user" | "ai"; content: string };
+    msg: ChatMsg;
     isStreaming: boolean;
   }) => {
     return (
@@ -156,6 +158,12 @@ const Message = memo(
                 {msg.content}
               </ReactMarkdown>
 
+              {msg.sources && msg.sources.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-white/5 text-[10px] font-mono text-slate-500 break-all">
+                  Read: {msg.sources.join(" · ")}
+                </div>
+              )}
+
               {/* --- PRINCIPAL UPGRADE: Pure CSS Blinking Cursor (No JS Animation) --- */}
               {isStreaming && (
                 <span className="inline-block w-2 h-4 bg-emerald-400 ml-1 align-middle animate-pulse" />
@@ -174,11 +182,24 @@ Message.displayName = "Message";
 export default function RepoChat({
   repoContext,
 }: {
-  repoContext: RepoContextType;
+  repoContext: Partial<RepoData>;
 }) {
-  const [messages, setMessages] = useState<
-    { id: string; role: "user" | "ai"; content: string }[]
-  >([]);
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+
+  // Everything needed to pick relevant files for a question, built once per analysis.
+  const repoIndex = useMemo<RepoIndex>(() => {
+    const paths = new Set<string>([
+      ...(repoContext.fileMetrics ?? []).map((f) => f.path),
+      ...Object.keys(repoContext.dependencyGraph ?? {}),
+    ]);
+    return {
+      paths: [...paths],
+      graph: repoContext.dependencyGraph,
+      pageRank: repoContext.pageRankScores,
+      symbols: repoContext.symbolIndex,
+      entryPoints: repoContext.entryPoints,
+    };
+  }, [repoContext]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -293,6 +314,23 @@ export default function RepoChat({
       setUserHasScrolledUp(false);
 
       try {
+        // Short follow-ups ("where is it called?") are ranked with the previous question too.
+        const previous = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+        const rankingText = query.trim().split(/\s+/).length < 6 ? `${query} ${previous}` : query;
+        const files = rankFilesForQuestion(repoIndex, rankingText, FILES_PER_QUESTION);
+
+        // Local uploads aren't on GitHub, so send the contents we already have.
+        const isLocalUpload = repoContext.owner === "Local";
+        const localContents = new Map((repoContext.fileContents ?? []).map((f) => [f.path, f.content]));
+        const inlineFiles = isLocalUpload
+          ? [
+              ...files.filter((p) => localContents.has(p)),
+              ...[...localContents.keys()].filter((p) => !files.includes(p)),
+            ]
+              .slice(0, FILES_PER_QUESTION)
+              .map((path) => ({ path, content: localContents.get(path) ?? "" }))
+          : undefined;
+
         const response = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -301,7 +339,18 @@ export default function RepoChat({
               role: msg.role === "ai" ? "assistant" : "user",
               content: msg.content,
             })),
-            repoContext,
+            repo: {
+              owner: isLocalUpload ? "local" : repoContext.owner,
+              repo: isLocalUpload ? "upload" : repoContext.repo,
+              ref: repoContext.commitSha ?? repoContext.branch ?? "HEAD",
+              description: repoContext.description,
+              language: repoContext.language,
+              architecture: repoContext.analysis?.architecture_pattern,
+              summary: repoContext.analysis?.what_it_does,
+              entryPoints: repoContext.entryPoints?.slice(0, 5),
+              files,
+            },
+            inlineFiles,
           }),
           signal: abortControllerRef.current.signal,
         });
@@ -321,23 +370,28 @@ export default function RepoChat({
         if (!response.body) throw new Error("No response body");
 
         const aiMsgId = (Date.now() + 1).toString();
+        const sources = (response.headers.get("X-Chat-Sources") ?? "")
+          .split(",")
+          .filter(Boolean)
+          .map(decodeURIComponent);
         setMessages((prev) => [
           ...prev,
-          { id: aiMsgId, role: "ai", content: "" },
+          { id: aiMsgId, role: "ai", content: "", sources },
         ]);
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let done = false;
+        let buffered = ""; // a line can be split across network chunks
 
         while (!done) {
           const { value, done: readerDone } = await reader.read();
           done = readerDone;
           if (value) {
-            const chunk = decoder.decode(value, { stream: true });
-            const lines = chunk
-              .split("\n")
-              .filter((line) => line.trim() !== "");
+            buffered += decoder.decode(value, { stream: true });
+            const parts = buffered.split("\n");
+            buffered = parts.pop() ?? "";
+            const lines = parts.filter((line) => line.trim() !== "");
 
             for (const line of lines) {
               if (line.replace(/^data: /, "") === "[DONE]") {
@@ -381,7 +435,7 @@ export default function RepoChat({
         abortControllerRef.current = null;
       }
     },
-    [input, isLoading, messages, repoContext],
+    [input, isLoading, messages, repoContext, repoIndex],
   );
 
   const toggleMaximize = useCallback(() => {

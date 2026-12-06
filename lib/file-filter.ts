@@ -267,9 +267,14 @@ export function detectRepoType(paths: string[]): RepoTypeResult {
   }
 
   // Find dominant language
+  // Prefer a programming language: a Python library with many .rst docs is
+  // still a Python repo. Fall back to docs/data only if there's no code.
+  const isCode = (l: RepoLanguage) => l !== "docs" && l !== "data";
+  const hasCode = (Object.keys(langCounts) as RepoLanguage[]).some(isCode);
   let dominant: RepoLanguage = "unknown";
   let maxCount = 0;
   for (const [lang, count] of Object.entries(langCounts) as [RepoLanguage, number][]) {
+    if (hasCode && !isCode(lang)) continue;
     if ((count ?? 0) > maxCount) {
       maxCount = count ?? 0;
       dominant = lang;

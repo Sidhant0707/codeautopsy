@@ -11,6 +11,7 @@ import { fetchRepoSnapshot, SnapshotError, type RepoSnapshot } from "@/lib/githu
 import { isAliasConfigFile } from "@/lib/resolve-aliases";
 import { detectEntryPoints, isRunnableScript } from "@/lib/entry-points";
 import { findImportCycles } from "@/lib/algorithms/cycles";
+import { extractSymbols } from "@/lib/chat/retrieval";
 import { classifyAndScoreFiles, getTopFiles } from "@/lib/repo-parser";
 import {
   buildDependencyGraph,
@@ -155,6 +156,8 @@ export interface PipelineResult {
   healthMetrics: ReturnType<typeof calculateHealthGrade>;
   /** Groups of files that import each other in a loop. */
   importCycles: string[][];
+  /** path → comma-separated top-level names, so repo chat can find files by function name. */
+  symbolIndex: Record<string, string>;
   /** Not stored any more (nothing reads it; it was ~12% of the result). */
   testCoverageMap?: TestCoverageMap;
   coverageGaps: CoverageGap[];
@@ -689,8 +692,14 @@ export async function runAstPipeline(
   const scoredAllFiles = classifyAndScoreFiles(filteredPaths);
   boostEntryPointScores(scoredAllFiles);
 
-  const entryPoints = scoredAllFiles
-    .filter((f) => f.role === "entry")
+  // Headline entry points: real app entries first; HTML files (often templates)
+  // only lead when the repo has nothing else, e.g. a static site.
+  const entryCandidates = scoredAllFiles.filter((f) => f.role === "entry");
+  const codeEntries = entryCandidates.filter((f) => !/\.html?$/.test(f.path));
+  const entryPoints = [
+    ...codeEntries.sort((a, b) => b.score - a.score),
+    ...entryCandidates.filter((f) => /\.html?$/.test(f.path)),
+  ]
     .slice(0, 5)
     .map((f) => f.path);
 
@@ -780,6 +789,13 @@ export async function runAstPipeline(
   );
   const cfgSummary = cfgResultsToLLMSummary(cfgFindings);
 
+  const symbolIndex: Record<string, string> = {};
+  for (const f of allFileContents) {
+    if (!(f.path in dependencyGraph)) continue;
+    const names = extractSymbols(f.path, f.content);
+    if (names.length) symbolIndex[f.path] = names.join(",");
+  }
+
   return {
     owner,
     repo,
@@ -805,6 +821,7 @@ export async function runAstPipeline(
     fileMetrics,
     healthMetrics,
     importCycles: importCycles.slice(0, MAX_CYCLES_IN_RESULT),
+    symbolIndex,
     coverageGaps,
     topFilesForGroq,
     blastRadiusTargets: blastRadiusTargets.map((t) => t.file),

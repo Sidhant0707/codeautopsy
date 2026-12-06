@@ -35,6 +35,9 @@ export interface RepoData {
   defaultBranch?: string;
   /** Groups of files that import each other in a loop. */
   importCycles?: string[][];
+  /** path → comma-separated top-level names (functions, classes, exports). */
+  symbolIndex?: Record<string, string>;
+  branch?: string;
   /** How much of the repo the analysis could read. */
   analysisCoverage?: {
     source: "tarball" | "api" | "upload";
