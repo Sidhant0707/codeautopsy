@@ -1,0 +1,64 @@
+body {
+  font-family: system-ui, sans-serif;
+  background: #f6f5f2;
+  color: #1f1d1a;
+  margin: 0;
+}
+.app {
+  max-width: 420px;
+  margin: 48px auto;
+  padding: 0 16px;
+}
+h1 {
+  font-size: 28px;
+  margin: 0 0 16px;
+}
+.todo-form {
+  display: flex;
+  gap: 8px;
+}
+.todo-form input {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid #ccc8bf;
+  border-radius: 8px;
+  font-size: 15px;
+}
+.todo-form button {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #5b4bd6;
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+}
+.todo-list {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+}
+.todo-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 4px;
+  border-bottom: 1px solid #e4e1da;
+}
+.todo-list li.done label {
+  text-decoration: line-through;
+  color: #8a857c;
+}
+.todo-list button {
+  border: 0;
+  background: none;
+  font-size: 18px;
+  cursor: pointer;
+  color: #8a857c;
+}
+.error {
+  color: #b42318;
+}
+.empty {
+  color: #8a857c;
+}

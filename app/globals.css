@@ -1,4 +1,4 @@
-@import url('https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500&f[]=satoshi@400,500,700&f[]=azeret-mono@400&display=swap');
+@import url("https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500&f[]=satoshi@400,500,700&f[]=azeret-mono@400&display=swap");
 @import "tailwindcss";
 
 :root {
@@ -20,8 +20,8 @@
   /* Inline theme variables */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: 'Satoshi', Arial, Helvetica, sans-serif;
-  --font-mono: 'Azeret Mono', monospace;
+  --font-sans: "Satoshi", Arial, Helvetica, sans-serif;
+  --font-mono: "Azeret Mono", monospace;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -34,22 +34,41 @@
 body {
   background: var(--bg-deep);
   color: var(--accent-gray);
-  font-family: 'Satoshi', Arial, Helvetica, sans-serif;
+  font-family: "Satoshi", Arial, Helvetica, sans-serif;
   overflow-x: hidden;
   scroll-behavior: smooth;
 }
 
+@layer base {
+  /* Every page is dark. Telling the browser lets it draw the parts it owns
+     (dropdown lists, scrollbars, autofill) dark too, instead of white
+     underneath our light text. */
+  :root {
+    color-scheme: dark;
+  }
+
+  /* Dropdown lists are painted by the browser, and not every browser applies
+     color-scheme to them, so options carry the page colors themselves. */
+  option,
+  optgroup {
+    background-color: var(--bg-deep);
+    color: var(--accent-gray);
+  }
+}
+
 /* The new motion spec classes */
 .cabinet {
-  font-family: 'Cabinet Grotesk', sans-serif;
+  font-family: "Cabinet Grotesk", sans-serif;
 }
 
 .mono {
-  font-family: 'Azeret Mono', monospace;
+  font-family: "Azeret Mono", monospace;
 }
 
 .hover-depth-card {
-  transition: transform 0.4s var(--easing-expo), border-color 0.4s ease;
+  transition:
+    transform 0.4s var(--easing-expo),
+    border-color 0.4s ease;
   transform-style: preserve-3d;
 }
 
@@ -80,17 +99,25 @@ body {
 }
 
 .hero-gradient {
-  background: radial-gradient(circle at top center, rgba(255, 255, 255, 0.04) 0%, transparent 60%);
+  background: radial-gradient(
+    circle at top center,
+    rgba(255, 255, 255, 0.04) 0%,
+    transparent 60%
+  );
 }
 
 .font-satoshi {
-  font-family: 'Satoshi', sans-serif;
+  font-family: "Satoshi", sans-serif;
 }
 
 /* === PRINCIPAL UPGRADE: Animations === */
 @keyframes scan {
-  0% { transform: translateY(-100%); }
-  100% { transform: translateY(500%); }
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(500%);
+  }
 }
 
 .animate-scan {
@@ -98,8 +125,12 @@ body {
 }
 
 @keyframes shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
 }
 
 .animate-shimmer {
@@ -132,11 +163,16 @@ body {
 }
 
 /* === PRINCIPAL UPGRADE: Apple-Grade Typography Rendering === */
-.cabinet, .font-satoshi, .mono {
+.cabinet,
+.font-satoshi,
+.mono {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  font-feature-settings:
+    "kern" 1,
+    "liga" 1,
+    "calt" 1;
 }
 
 /* Enhanced uppercase tracking */
@@ -146,7 +182,9 @@ body {
 
 /* === PRINCIPAL UPGRADE: Respect User Motion Preferences === */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

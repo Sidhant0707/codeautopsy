@@ -1,0 +1,10 @@
+{
+  "name": "todo-server",
+  "private": true,
+  "scripts": {
+    "dev": "node index.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

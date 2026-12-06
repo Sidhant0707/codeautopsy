@@ -28,6 +28,7 @@ import AnalyzeErrorScreen from "@/components/analyze/AnalyzeErrorScreen";
 import GitHubAuthModal from "@/components/analyze/GitHubAuthModal";
 import AnalyzeHeader from "@/components/analyze/AnalyzeHeader";
 import AnalyzeTabBar from "@/components/analyze/AnalyzeTabBar";
+import LivePanel from "@/components/live/LivePanel";
 import VisualizerPanel from "@/components/analyze/VisualizerPanel";
 import DoctorPanel from "@/components/analyze/DoctorPanel";
 import RiskRadarPanel from "@/components/analyze/RiskRadarPanel";
@@ -173,7 +174,7 @@ const AnalyzeContent = memo(() => {
     return <GitHubAuthModal onLogin={handleGitHubLogin} />;
 
   return (
-    <div className="h-screen w-screen bg-[#0a0a0a] text-slate-200 overflow-hidden flex flex-col font-satoshi">
+    <div className="h-screen supports-[height:100dvh]:h-dvh w-screen bg-[#0a0a0a] text-slate-200 overflow-hidden flex flex-col font-satoshi">
       <AnalyzeHeader
         data={data}
         source={source}
@@ -244,6 +245,15 @@ const AnalyzeContent = memo(() => {
                   fallbackMessage="Failed to load architecture insights."
                 >
                   <ArchInsightsPanel data={data} isPro={isPro} />
+                </ErrorBoundary>
+              )}
+
+              {activeTab === "live" && (
+                <ErrorBoundary
+                  key="live-boundary"
+                  fallbackMessage="Failed to load Live X-ray."
+                >
+                  <LivePanel data={data} isPro={isPro} />
                 </ErrorBoundary>
               )}
             </AnimatePresence>

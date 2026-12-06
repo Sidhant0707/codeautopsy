@@ -1,0 +1,2824 @@
+{
+  "version": 1,
+  "repo": "codeautopsy/todo-demo",
+  "recordedAt": "2026-12-06T03:48:26Z",
+  "clockOffsetMs": 0,
+  "browser": [
+    {
+      "k": "interaction",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "0a9cdc7d05f7fa23",
+      "type": "load",
+      "t": 1796528891282.5999,
+      "target": { "tag": "page", "text": "/", "src": null },
+      "url": "http://localhost:5173/",
+      "_s": 1
+    },
+    {
+      "k": "hello",
+      "url": "http://localhost:5173/",
+      "title": "Todo demo",
+      "v": 1,
+      "_s": 1
+    },
+    {
+      "k": "location",
+      "url": "http://localhost:5173/",
+      "title": "Todo demo",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "1b941b4ace39855e",
+      "p": "0a9cdc7d05f7fa23",
+      "f": "client/src/App.tsx",
+      "n": "App",
+      "l": 5,
+      "kd": "component",
+      "t": 1796528891290,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "0e517c551ee2dd24",
+      "p": "1b941b4ace39855e",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "useTodos",
+      "l": 5,
+      "kd": "hook",
+      "t": 1796528891290.0999,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "0e517c551ee2dd24",
+      "t": 1796528891290.9,
+      "r": {
+        "todos": [],
+        "error": null,
+        "addTodo": "\u0192 anonymous",
+        "toggleTodo": "\u0192 anonymous",
+        "removeTodo": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "1b941b4ace39855e",
+      "t": 1796528891291,
+      "r": "<main />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "a8509a198ce3bb86",
+      "p": "0a9cdc7d05f7fa23",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "TodoForm",
+      "l": 3,
+      "kd": "component",
+      "t": 1796528891292.7998,
+      "side": "browser",
+      "svc": "web",
+      "a": { "onAdd": "\u0192 anonymous" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "a8509a198ce3bb86",
+      "t": 1796528891293.0999,
+      "r": "<form />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "2d70a7a0d29485b0",
+      "p": "0a9cdc7d05f7fa23",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "TodoList",
+      "l": 9,
+      "kd": "component",
+      "t": 1796528891294.4,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todos": [],
+        "onToggle": "\u0192 anonymous",
+        "onRemove": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "2d70a7a0d29485b0",
+      "t": 1796528891294.5,
+      "r": "<p />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "541c4a09eb75f566",
+      "p": "0a9cdc7d05f7fa23",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "useEffect callback",
+      "l": 9,
+      "kd": "effect",
+      "t": 1796528891305.2998,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "81e139e3adb3bb4a",
+      "p": "541c4a09eb75f566",
+      "f": "client/src/lib/api.ts",
+      "n": "fetchTodos",
+      "l": 17,
+      "kd": "fn",
+      "t": 1796528891305.4,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "4f0f42d7c6513f66",
+      "p": "81e139e3adb3bb4a",
+      "f": "client/src/lib/api.ts",
+      "n": "request",
+      "l": 8,
+      "kd": "fn",
+      "t": 1796528891305.4,
+      "side": "browser",
+      "svc": "web",
+      "a": { "path": "/todos", "init": "undefined" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "8a119a8c5a99ce31",
+      "p": "4f0f42d7c6513f66",
+      "kd": "fetch",
+      "side": "browser",
+      "svc": "web",
+      "n": "GET /api/todos",
+      "t": 1796528891305.5999,
+      "http": {
+        "method": "GET",
+        "url": "http://localhost:5173/api/todos",
+        "path": "/api/todos",
+        "host": "localhost:5173",
+        "same": true
+      },
+      "body": null,
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "81e139e3adb3bb4a",
+      "t": 1796528891306.7,
+      "r": "Promise",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "541c4a09eb75f566",
+      "t": 1796528891306.7,
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "8a119a8c5a99ce31",
+      "t": 1796528891331.2998,
+      "st": 200,
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "4f0f42d7c6513f66",
+      "t": 1796528891331.5,
+      "r": "Promise",
+      "_s": 1
+    },
+    {
+      "k": "resp",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "8a119a8c5a99ce31",
+      "body": [],
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "db12f17d0ad993ee",
+      "p": "0a9cdc7d05f7fa23",
+      "f": "client/src/App.tsx",
+      "n": "App",
+      "l": 5,
+      "kd": "component",
+      "t": 1796528891333.2998,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "ce9f5f72aec9a401",
+      "p": "db12f17d0ad993ee",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "useTodos",
+      "l": 5,
+      "kd": "hook",
+      "t": 1796528891333.2998,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "ce9f5f72aec9a401",
+      "t": 1796528891333.5,
+      "r": {
+        "todos": [],
+        "error": null,
+        "addTodo": "\u0192 anonymous",
+        "toggleTodo": "\u0192 anonymous",
+        "removeTodo": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "db12f17d0ad993ee",
+      "t": 1796528891333.5999,
+      "r": "<main />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "2f292c0694839cbc",
+      "p": "0a9cdc7d05f7fa23",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "TodoForm",
+      "l": 3,
+      "kd": "component",
+      "t": 1796528891333.9,
+      "side": "browser",
+      "svc": "web",
+      "a": { "onAdd": "\u0192 anonymous" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "2f292c0694839cbc",
+      "t": 1796528891334,
+      "r": "<form />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "1f19beae1025646b",
+      "p": "0a9cdc7d05f7fa23",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "TodoList",
+      "l": 9,
+      "kd": "component",
+      "t": 1796528891334.2,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todos": [],
+        "onToggle": "\u0192 anonymous",
+        "onRemove": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "1f19beae1025646b",
+      "t": 1796528891334.2,
+      "r": "<p />",
+      "_s": 1
+    },
+    {
+      "k": "interaction",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "8742872c25608555",
+      "type": "click",
+      "t": 1796528893408.7,
+      "target": {
+        "tag": "button",
+        "text": "Add todo",
+        "src": "client/src/components/TodoForm.tsx:20",
+        "id": null,
+        "type": "submit",
+        "rect": [442, 98, 88, 39]
+      },
+      "url": "http://localhost:5173/",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "141c8204caedcd27",
+      "p": "8742872c25608555",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "handleSubmit",
+      "l": 6,
+      "kd": "handler",
+      "t": 1796528893409.9,
+      "side": "browser",
+      "svc": "web",
+      "a": { "event": "Event(submit)" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "7cf7303a26f42edc",
+      "p": "141c8204caedcd27",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "addTodo",
+      "l": 15,
+      "kd": "fn",
+      "t": 1796528893410,
+      "side": "browser",
+      "svc": "web",
+      "a": { "text": "" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "d69ffc0a3bc01523",
+      "p": "7cf7303a26f42edc",
+      "f": "client/src/lib/validate.ts",
+      "n": "validateTitle",
+      "l": 1,
+      "kd": "fn",
+      "t": 1796528893410.0999,
+      "side": "browser",
+      "svc": "web",
+      "a": { "text": "" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "d69ffc0a3bc01523",
+      "t": 1796528893410.0999,
+      "r": "Write something first.",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "7cf7303a26f42edc",
+      "t": 1796528893410.2,
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "8a4e2b814b16f22d",
+      "p": "8742872c25608555",
+      "f": "client/src/App.tsx",
+      "n": "App",
+      "l": 5,
+      "kd": "component",
+      "t": 1796528893410.4,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "efa2a507ac759efb",
+      "p": "8a4e2b814b16f22d",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "useTodos",
+      "l": 5,
+      "kd": "hook",
+      "t": 1796528893410.4,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "efa2a507ac759efb",
+      "t": 1796528893410.5,
+      "r": {
+        "todos": [],
+        "error": "Write something first.",
+        "addTodo": "\u0192 anonymous",
+        "toggleTodo": "\u0192 anonymous",
+        "removeTodo": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "8a4e2b814b16f22d",
+      "t": 1796528893410.5999,
+      "r": "<main />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "e6a66147f518e061",
+      "p": "8742872c25608555",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "TodoForm",
+      "l": 3,
+      "kd": "component",
+      "t": 1796528893410.7,
+      "side": "browser",
+      "svc": "web",
+      "a": { "onAdd": "\u0192 anonymous" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "e6a66147f518e061",
+      "t": 1796528893410.7,
+      "r": "<form />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "5d039ff2295dd28f",
+      "p": "8742872c25608555",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "TodoList",
+      "l": 9,
+      "kd": "component",
+      "t": 1796528893410.7998,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todos": [],
+        "onToggle": "\u0192 anonymous",
+        "onRemove": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "5d039ff2295dd28f",
+      "t": 1796528893410.7998,
+      "r": "<p />",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0dba5ef3070112f4bd19124d73bade3b",
+      "id": "141c8204caedcd27",
+      "t": 1796528893411.2,
+      "_s": 1
+    },
+    {
+      "k": "interaction",
+      "tr": "d380702d74683d2f90200a2725a8cda2",
+      "id": "9fa01825df922da8",
+      "type": "input",
+      "t": 1796528894929.9,
+      "target": {
+        "tag": "input",
+        "text": "New todo",
+        "src": "client/src/components/TodoForm.tsx:14",
+        "id": null,
+        "type": null,
+        "rect": [110, 98, 324, 39]
+      },
+      "url": "http://localhost:5173/",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "d380702d74683d2f90200a2725a8cda2",
+      "id": "53de79aebd89f1f7",
+      "p": "9fa01825df922da8",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "onChange on <input>",
+      "l": 16,
+      "kd": "handler",
+      "t": 1796528894930.2,
+      "side": "browser",
+      "svc": "web",
+      "a": { "e": "Event(change)" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "d380702d74683d2f90200a2725a8cda2",
+      "id": "53de79aebd89f1f7",
+      "t": 1796528894930.2998,
+      "r": "undefined",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "d380702d74683d2f90200a2725a8cda2",
+      "id": "c45e1bf2830a7e69",
+      "p": "9fa01825df922da8",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "TodoForm",
+      "l": 3,
+      "kd": "component",
+      "t": 1796528894930.5,
+      "side": "browser",
+      "svc": "web",
+      "a": { "onAdd": "\u0192 anonymous" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "d380702d74683d2f90200a2725a8cda2",
+      "id": "c45e1bf2830a7e69",
+      "t": 1796528894930.7,
+      "r": "<form />",
+      "_s": 1
+    },
+    {
+      "k": "interaction",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "b23f3f258984a24c",
+      "type": "click",
+      "t": 1796528895563.7998,
+      "target": {
+        "tag": "button",
+        "text": "Add todo",
+        "src": "client/src/components/TodoForm.tsx:20",
+        "id": null,
+        "type": "submit",
+        "rect": [442, 98, 88, 39]
+      },
+      "url": "http://localhost:5173/",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "ce464a84aacb0f5b",
+      "p": "b23f3f258984a24c",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "handleSubmit",
+      "l": 6,
+      "kd": "handler",
+      "t": 1796528895564.2,
+      "side": "browser",
+      "svc": "web",
+      "a": { "event": "Event(submit)" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "60104a45999a27aa",
+      "p": "ce464a84aacb0f5b",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "addTodo",
+      "l": 15,
+      "kd": "fn",
+      "t": 1796528895564.2,
+      "side": "browser",
+      "svc": "web",
+      "a": { "text": "Buy milk" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "70d2265a01e82a60",
+      "p": "60104a45999a27aa",
+      "f": "client/src/lib/validate.ts",
+      "n": "validateTitle",
+      "l": 1,
+      "kd": "fn",
+      "t": 1796528895564.2,
+      "side": "browser",
+      "svc": "web",
+      "a": { "text": "Buy milk" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "70d2265a01e82a60",
+      "t": 1796528895564.2,
+      "r": null,
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "2f471c0373d166d2",
+      "p": "60104a45999a27aa",
+      "f": "client/src/lib/api.ts",
+      "n": "createTodo",
+      "l": 21,
+      "kd": "fn",
+      "t": 1796528895564.2998,
+      "side": "browser",
+      "svc": "web",
+      "a": { "title": "Buy milk" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "3b6298e73305009c",
+      "p": "2f471c0373d166d2",
+      "f": "client/src/lib/api.ts",
+      "n": "request",
+      "l": 8,
+      "kd": "fn",
+      "t": 1796528895564.7998,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "path": "/todos",
+        "init": { "method": "POST", "body": "{\"title\":\"Buy milk\"}" }
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "569184d126eb210f",
+      "p": "3b6298e73305009c",
+      "kd": "fetch",
+      "side": "browser",
+      "svc": "web",
+      "n": "POST /api/todos",
+      "t": 1796528895566.2998,
+      "http": {
+        "method": "POST",
+        "url": "http://localhost:5173/api/todos",
+        "path": "/api/todos",
+        "host": "localhost:5173",
+        "same": true
+      },
+      "body": { "title": "Buy milk" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "2f471c0373d166d2",
+      "t": 1796528895567.0999,
+      "r": "Promise",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "4e333f43a9573b22",
+      "p": "b23f3f258984a24c",
+      "f": "client/src/App.tsx",
+      "n": "App",
+      "l": 5,
+      "kd": "component",
+      "t": 1796528895567.5999,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "7668040cd16ab868",
+      "p": "4e333f43a9573b22",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "useTodos",
+      "l": 5,
+      "kd": "hook",
+      "t": 1796528895567.5999,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "7668040cd16ab868",
+      "t": 1796528895567.5999,
+      "r": {
+        "todos": [],
+        "error": null,
+        "addTodo": "\u0192 anonymous",
+        "toggleTodo": "\u0192 anonymous",
+        "removeTodo": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "4e333f43a9573b22",
+      "t": 1796528895567.7,
+      "r": "<main />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "c282dc3992f1a5f1",
+      "p": "b23f3f258984a24c",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "TodoForm",
+      "l": 3,
+      "kd": "component",
+      "t": 1796528895567.9,
+      "side": "browser",
+      "svc": "web",
+      "a": { "onAdd": "\u0192 anonymous" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "c282dc3992f1a5f1",
+      "t": 1796528895568,
+      "r": "<form />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "67ebfc1ef32b5101",
+      "p": "b23f3f258984a24c",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "TodoList",
+      "l": 9,
+      "kd": "component",
+      "t": 1796528895568,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todos": [],
+        "onToggle": "\u0192 anonymous",
+        "onRemove": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "67ebfc1ef32b5101",
+      "t": 1796528895568,
+      "r": "<p />",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "569184d126eb210f",
+      "t": 1796528895584.0999,
+      "st": 201,
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "3b6298e73305009c",
+      "t": 1796528895584.2998,
+      "r": "Promise",
+      "_s": 1
+    },
+    {
+      "k": "settle",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "2f471c0373d166d2",
+      "v": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "60104a45999a27aa",
+      "t": 1796528895585.5999,
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "ce464a84aacb0f5b",
+      "t": 1796528895585.5999,
+      "_s": 1
+    },
+    {
+      "k": "resp",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "569184d126eb210f",
+      "body": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "176a3758f6374bf7",
+      "p": "b23f3f258984a24c",
+      "f": "client/src/App.tsx",
+      "n": "App",
+      "l": 5,
+      "kd": "component",
+      "t": 1796528895585.9,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "b3173340e44bfd07",
+      "p": "176a3758f6374bf7",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "useTodos",
+      "l": 5,
+      "kd": "hook",
+      "t": 1796528895585.9,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "3268c69b25a99bb7",
+      "p": "b3173340e44bfd07",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "setTodos callback",
+      "l": 23,
+      "kd": "callback",
+      "t": 1796528895586,
+      "side": "browser",
+      "svc": "web",
+      "a": { "current": [] },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "3268c69b25a99bb7",
+      "t": 1796528895586,
+      "r": [
+        {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        }
+      ],
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "b3173340e44bfd07",
+      "t": 1796528895586,
+      "r": {
+        "todos": [
+          {
+            "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+            "title": "Buy milk",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:15.580Z"
+          }
+        ],
+        "error": null,
+        "addTodo": "\u0192 anonymous",
+        "toggleTodo": "\u0192 anonymous",
+        "removeTodo": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "176a3758f6374bf7",
+      "t": 1796528895586.2,
+      "r": "<main />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "732dd787a0f9e089",
+      "p": "b23f3f258984a24c",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "TodoForm",
+      "l": 3,
+      "kd": "component",
+      "t": 1796528895586.2,
+      "side": "browser",
+      "svc": "web",
+      "a": { "onAdd": "\u0192 anonymous" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "732dd787a0f9e089",
+      "t": 1796528895586.2,
+      "r": "<form />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "af6e5b55f8cedd74",
+      "p": "b23f3f258984a24c",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "TodoList",
+      "l": 9,
+      "kd": "component",
+      "t": 1796528895586.2,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todos": [
+          {
+            "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+            "title": "Buy milk",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:15.580Z"
+          }
+        ],
+        "onToggle": "\u0192 anonymous",
+        "onRemove": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "5705726cd0b51139",
+      "p": "af6e5b55f8cedd74",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "map callback",
+      "l": 13,
+      "kd": "callback",
+      "t": 1796528895586.4,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todo": {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        }
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "5705726cd0b51139",
+      "t": 1796528895586.5999,
+      "r": "<li />",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "af6e5b55f8cedd74",
+      "t": 1796528895586.7,
+      "r": "<ul />",
+      "_s": 1
+    },
+    {
+      "k": "interaction",
+      "tr": "d2b291d39d0df663962545cbcad06bcd",
+      "id": "4584a330e6be8681",
+      "type": "input",
+      "t": 1796528897595.5,
+      "target": {
+        "tag": "input",
+        "text": "New todo",
+        "src": "client/src/components/TodoForm.tsx:14",
+        "id": null,
+        "type": null,
+        "rect": [110, 98, 324, 39]
+      },
+      "url": "http://localhost:5173/",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "d2b291d39d0df663962545cbcad06bcd",
+      "id": "12944efbd010ed0c",
+      "p": "4584a330e6be8681",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "onChange on <input>",
+      "l": 16,
+      "kd": "handler",
+      "t": 1796528897595.5999,
+      "side": "browser",
+      "svc": "web",
+      "a": { "e": "Event(change)" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "d2b291d39d0df663962545cbcad06bcd",
+      "id": "12944efbd010ed0c",
+      "t": 1796528897595.7,
+      "r": "undefined",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "d2b291d39d0df663962545cbcad06bcd",
+      "id": "d860b53e2b4bb41c",
+      "p": "4584a330e6be8681",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "TodoForm",
+      "l": 3,
+      "kd": "component",
+      "t": 1796528897595.7998,
+      "side": "browser",
+      "svc": "web",
+      "a": { "onAdd": "\u0192 anonymous" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "d2b291d39d0df663962545cbcad06bcd",
+      "id": "d860b53e2b4bb41c",
+      "t": 1796528897595.9,
+      "r": "<form />",
+      "_s": 1
+    },
+    {
+      "k": "interaction",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "7c72926f4903543a",
+      "type": "key",
+      "t": 1796528898209.5999,
+      "target": {
+        "tag": "input",
+        "text": "New todo",
+        "src": "client/src/components/TodoForm.tsx:14",
+        "id": null,
+        "type": null,
+        "rect": [110, 98, 324, 39]
+      },
+      "url": "http://localhost:5173/",
+      "key": "Enter",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "964801084ce2c63a",
+      "p": "7c72926f4903543a",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "handleSubmit",
+      "l": 6,
+      "kd": "handler",
+      "t": 1796528898210.7,
+      "side": "browser",
+      "svc": "web",
+      "a": { "event": "Event(submit)" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "344c5baf1e3f7991",
+      "p": "964801084ce2c63a",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "addTodo",
+      "l": 15,
+      "kd": "fn",
+      "t": 1796528898210.7,
+      "side": "browser",
+      "svc": "web",
+      "a": { "text": "Ship Live X-ray" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "7b021b64a5e83c87",
+      "p": "344c5baf1e3f7991",
+      "f": "client/src/lib/validate.ts",
+      "n": "validateTitle",
+      "l": 1,
+      "kd": "fn",
+      "t": 1796528898210.7,
+      "side": "browser",
+      "svc": "web",
+      "a": { "text": "Ship Live X-ray" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "7b021b64a5e83c87",
+      "t": 1796528898210.7,
+      "r": null,
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "512dc80bedecded9",
+      "p": "344c5baf1e3f7991",
+      "f": "client/src/lib/api.ts",
+      "n": "createTodo",
+      "l": 21,
+      "kd": "fn",
+      "t": 1796528898210.7998,
+      "side": "browser",
+      "svc": "web",
+      "a": { "title": "Ship Live X-ray" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "d86252745c154a4e",
+      "p": "512dc80bedecded9",
+      "f": "client/src/lib/api.ts",
+      "n": "request",
+      "l": 8,
+      "kd": "fn",
+      "t": 1796528898210.7998,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "path": "/todos",
+        "init": { "method": "POST", "body": "{\"title\":\"Ship Live X-ray\"}" }
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "e4666b04b0003b31",
+      "p": "d86252745c154a4e",
+      "kd": "fetch",
+      "side": "browser",
+      "svc": "web",
+      "n": "POST /api/todos",
+      "t": 1796528898210.7998,
+      "http": {
+        "method": "POST",
+        "url": "http://localhost:5173/api/todos",
+        "path": "/api/todos",
+        "host": "localhost:5173",
+        "same": true
+      },
+      "body": { "title": "Ship Live X-ray" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "512dc80bedecded9",
+      "t": 1796528898211.5,
+      "r": "Promise",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "e4666b04b0003b31",
+      "t": 1796528898222.7,
+      "st": 201,
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "d86252745c154a4e",
+      "t": 1796528898222.7998,
+      "r": "Promise",
+      "_s": 1
+    },
+    {
+      "k": "settle",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "512dc80bedecded9",
+      "v": {
+        "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+        "title": "Ship Live X-ray",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:18.219Z"
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "44d773b97d46af37",
+      "p": "344c5baf1e3f7991",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "setTodos callback",
+      "l": 23,
+      "kd": "callback",
+      "t": 1796528898223.7998,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "current": [
+          {
+            "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+            "title": "Buy milk",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:15.580Z"
+          }
+        ]
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "44d773b97d46af37",
+      "t": 1796528898223.7998,
+      "r": [
+        {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        },
+        {
+          "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+          "title": "Ship Live X-ray",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:18.219Z"
+        }
+      ],
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "344c5baf1e3f7991",
+      "t": 1796528898224.2,
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "964801084ce2c63a",
+      "t": 1796528898224.2998,
+      "_s": 1
+    },
+    {
+      "k": "resp",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "e4666b04b0003b31",
+      "body": {
+        "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+        "title": "Ship Live X-ray",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:18.219Z"
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "c3bb87b1277927d2",
+      "p": "7c72926f4903543a",
+      "f": "client/src/App.tsx",
+      "n": "App",
+      "l": 5,
+      "kd": "component",
+      "t": 1796528898224.5,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "9313108280451eaa",
+      "p": "c3bb87b1277927d2",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "useTodos",
+      "l": 5,
+      "kd": "hook",
+      "t": 1796528898224.5,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "9313108280451eaa",
+      "t": 1796528898224.5999,
+      "r": {
+        "todos": [
+          {
+            "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+            "title": "Buy milk",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:15.580Z"
+          },
+          {
+            "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+            "title": "Ship Live X-ray",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:18.219Z"
+          }
+        ],
+        "error": null,
+        "addTodo": "\u0192 anonymous",
+        "toggleTodo": "\u0192 anonymous",
+        "removeTodo": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "c3bb87b1277927d2",
+      "t": 1796528898224.7,
+      "r": "<main />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "292d4dda80ebd0de",
+      "p": "7c72926f4903543a",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "TodoForm",
+      "l": 3,
+      "kd": "component",
+      "t": 1796528898224.7,
+      "side": "browser",
+      "svc": "web",
+      "a": { "onAdd": "\u0192 anonymous" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "292d4dda80ebd0de",
+      "t": 1796528898224.7,
+      "r": "<form />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "05751502c8e9d079",
+      "p": "7c72926f4903543a",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "TodoList",
+      "l": 9,
+      "kd": "component",
+      "t": 1796528898224.7,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todos": [
+          {
+            "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+            "title": "Buy milk",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:15.580Z"
+          },
+          {
+            "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+            "title": "Ship Live X-ray",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:18.219Z"
+          }
+        ],
+        "onToggle": "\u0192 anonymous",
+        "onRemove": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "8570b3517ddc7c7e",
+      "p": "05751502c8e9d079",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "map callback",
+      "l": 13,
+      "kd": "callback",
+      "t": 1796528898224.7,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todo": {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        }
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "8570b3517ddc7c7e",
+      "t": 1796528898224.9,
+      "r": "<li />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "20aaed2f988d2378",
+      "p": "05751502c8e9d079",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "map callback",
+      "l": 13,
+      "kd": "callback",
+      "t": 1796528898224.9,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todo": {
+          "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+          "title": "Ship Live X-ray",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:18.219Z"
+        }
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "20aaed2f988d2378",
+      "t": 1796528898224.9,
+      "r": "<li />",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "05751502c8e9d079",
+      "t": 1796528898224.9,
+      "r": "<ul />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "a648952ec7f03a46",
+      "p": "7c72926f4903543a",
+      "f": "client/src/App.tsx",
+      "n": "App",
+      "l": 5,
+      "kd": "component",
+      "t": 1796528898225.7,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "aebcdb7e5b61736a",
+      "p": "a648952ec7f03a46",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "useTodos",
+      "l": 5,
+      "kd": "hook",
+      "t": 1796528898225.7,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "aebcdb7e5b61736a",
+      "t": 1796528898225.7,
+      "r": {
+        "todos": [
+          {
+            "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+            "title": "Buy milk",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:15.580Z"
+          },
+          {
+            "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+            "title": "Ship Live X-ray",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:18.219Z"
+          }
+        ],
+        "error": null,
+        "addTodo": "\u0192 anonymous",
+        "toggleTodo": "\u0192 anonymous",
+        "removeTodo": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "a648952ec7f03a46",
+      "t": 1796528898225.7998,
+      "r": "<main />",
+      "_s": 1
+    },
+    {
+      "k": "interaction",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "807257ec8d3331d7",
+      "type": "click",
+      "t": 1796528900264.5,
+      "target": {
+        "tag": "input",
+        "text": "checkbox",
+        "src": "client/src/components/TodoList.tsx:16",
+        "id": null,
+        "type": "checkbox",
+        "rect": [118, 168, 13, 13]
+      },
+      "url": "http://localhost:5173/",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "90f38b0196d06dea",
+      "p": "807257ec8d3331d7",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "onChange on <input>",
+      "l": 16,
+      "kd": "handler",
+      "t": 1796528900264.7998,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "d0ecac88788fe993",
+      "p": "90f38b0196d06dea",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "toggleTodo",
+      "l": 26,
+      "kd": "fn",
+      "t": 1796528900264.7998,
+      "side": "browser",
+      "svc": "web",
+      "a": { "id": "d74b165c-e77c-428e-9884-49dd63da9c56" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "1c097bad11d6fe2a",
+      "p": "d0ecac88788fe993",
+      "f": "client/src/lib/api.ts",
+      "n": "updateTodo",
+      "l": 25,
+      "kd": "fn",
+      "t": 1796528900264.9,
+      "side": "browser",
+      "svc": "web",
+      "a": { "id": "d74b165c-e77c-428e-9884-49dd63da9c56" },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "8497b37fa6a4a5ca",
+      "p": "1c097bad11d6fe2a",
+      "f": "client/src/lib/api.ts",
+      "n": "request",
+      "l": 8,
+      "kd": "fn",
+      "t": 1796528900264.9,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "path": "/todos/d74b165c-e77c-428e-9884-49dd63da9c56/toggle",
+        "init": { "method": "PATCH" }
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "9c77b760db09d331",
+      "p": "8497b37fa6a4a5ca",
+      "kd": "fetch",
+      "side": "browser",
+      "svc": "web",
+      "n": "PATCH /api/todos/d74b165c-e77c-428e-9884-49dd63da9c56/toggle",
+      "t": 1796528900265,
+      "http": {
+        "method": "PATCH",
+        "url": "http://localhost:5173/api/todos/d74b165c-e77c-428e-9884-49dd63da9c56/toggle",
+        "path": "/api/todos/d74b165c-e77c-428e-9884-49dd63da9c56/toggle",
+        "host": "localhost:5173",
+        "same": true
+      },
+      "body": null,
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "1c097bad11d6fe2a",
+      "t": 1796528900265.5999,
+      "r": "Promise",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "90f38b0196d06dea",
+      "t": 1796528900265.5999,
+      "r": "Promise",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "9c77b760db09d331",
+      "t": 1796528900275.4,
+      "st": 200,
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "8497b37fa6a4a5ca",
+      "t": 1796528900275.5999,
+      "r": "Promise",
+      "_s": 1
+    },
+    {
+      "k": "settle",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "1c097bad11d6fe2a",
+      "v": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": true,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "f7f891de254ce322",
+      "p": "d0ecac88788fe993",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "setTodos callback",
+      "l": 28,
+      "kd": "callback",
+      "t": 1796528900276.2998,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "current": [
+          {
+            "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+            "title": "Buy milk",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:15.580Z"
+          },
+          {
+            "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+            "title": "Ship Live X-ray",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:18.219Z"
+          }
+        ]
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "04271f76f9a015fc",
+      "p": "f7f891de254ce322",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "map callback",
+      "l": 28,
+      "kd": "callback",
+      "t": 1796528900276.4,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "t": {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        }
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "04271f76f9a015fc",
+      "t": 1796528900276.4,
+      "r": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": true,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "55f8ce7e1fbec08d",
+      "p": "f7f891de254ce322",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "map callback",
+      "l": 28,
+      "kd": "callback",
+      "t": 1796528900276.4,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "t": {
+          "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+          "title": "Ship Live X-ray",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:18.219Z"
+        }
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "55f8ce7e1fbec08d",
+      "t": 1796528900276.4,
+      "r": {
+        "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+        "title": "Ship Live X-ray",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:18.219Z"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "f7f891de254ce322",
+      "t": 1796528900276.4,
+      "r": [
+        {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": true,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        },
+        {
+          "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+          "title": "Ship Live X-ray",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:18.219Z"
+        }
+      ],
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "d0ecac88788fe993",
+      "t": 1796528900276.4,
+      "_s": 1
+    },
+    {
+      "k": "resp",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "9c77b760db09d331",
+      "body": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": true,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "ccd95fd5519f13c2",
+      "p": "807257ec8d3331d7",
+      "f": "client/src/App.tsx",
+      "n": "App",
+      "l": 5,
+      "kd": "component",
+      "t": 1796528900276.7,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "e8e33f1282424b80",
+      "p": "ccd95fd5519f13c2",
+      "f": "client/src/hooks/useTodos.ts",
+      "n": "useTodos",
+      "l": 5,
+      "kd": "hook",
+      "t": 1796528900276.7,
+      "side": "browser",
+      "svc": "web",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "e8e33f1282424b80",
+      "t": 1796528900276.7,
+      "r": {
+        "todos": [
+          {
+            "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+            "title": "Buy milk",
+            "done": true,
+            "createdAt": "2026-12-06T03:48:15.580Z"
+          },
+          {
+            "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+            "title": "Ship Live X-ray",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:18.219Z"
+          }
+        ],
+        "error": null,
+        "addTodo": "\u0192 anonymous",
+        "toggleTodo": "\u0192 anonymous",
+        "removeTodo": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "ccd95fd5519f13c2",
+      "t": 1796528900276.7998,
+      "r": "<main />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "1bdf4e345c1f627c",
+      "p": "807257ec8d3331d7",
+      "f": "client/src/components/TodoForm.tsx",
+      "n": "TodoForm",
+      "l": 3,
+      "kd": "component",
+      "t": 1796528900276.9,
+      "side": "browser",
+      "svc": "web",
+      "a": { "onAdd": "\u0192 anonymous" },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "1bdf4e345c1f627c",
+      "t": 1796528900276.9,
+      "r": "<form />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "57ddafe2d89dbfc3",
+      "p": "807257ec8d3331d7",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "TodoList",
+      "l": 9,
+      "kd": "component",
+      "t": 1796528900277,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todos": [
+          {
+            "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+            "title": "Buy milk",
+            "done": true,
+            "createdAt": "2026-12-06T03:48:15.580Z"
+          },
+          {
+            "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+            "title": "Ship Live X-ray",
+            "done": false,
+            "createdAt": "2026-12-06T03:48:18.219Z"
+          }
+        ],
+        "onToggle": "\u0192 anonymous",
+        "onRemove": "\u0192 anonymous"
+      },
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "38431f939c829f43",
+      "p": "57ddafe2d89dbfc3",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "map callback",
+      "l": 13,
+      "kd": "callback",
+      "t": 1796528900277,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todo": {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": true,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        }
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "38431f939c829f43",
+      "t": 1796528900277.2,
+      "r": "<li />",
+      "_s": 1
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "0e1366dc0eeaaefd",
+      "p": "57ddafe2d89dbfc3",
+      "f": "client/src/components/TodoList.tsx",
+      "n": "map callback",
+      "l": 13,
+      "kd": "callback",
+      "t": 1796528900277.2,
+      "side": "browser",
+      "svc": "web",
+      "a": {
+        "todo": {
+          "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+          "title": "Ship Live X-ray",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:18.219Z"
+        }
+      },
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "0e1366dc0eeaaefd",
+      "t": 1796528900277.2998,
+      "r": "<li />",
+      "_s": 1
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "57ddafe2d89dbfc3",
+      "t": 1796528900277.2998,
+      "r": "<ul />",
+      "_s": 1
+    }
+  ],
+  "server": [
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "969c7678af8d0871",
+      "p": "8a119a8c5a99ce31",
+      "kd": "request",
+      "side": "server",
+      "svc": "api",
+      "n": "GET /api/todos",
+      "t": 1796528891311,
+      "http": {
+        "method": "GET",
+        "path": "/api/todos",
+        "url": "/api/todos",
+        "linked": true
+      }
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "76d3de7f35137d65",
+      "p": "969c7678af8d0871",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528891313,
+      "f": "server/index.js",
+      "n": "GET /api/todos",
+      "l": 7,
+      "kd": "route",
+      "a": { "req": "Request(GET /api/todos)", "res": "Response" }
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "68e8c2ecfe35b6cc",
+      "p": "76d3de7f35137d65",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528891313,
+      "f": "server/todos.js",
+      "n": "listTodos",
+      "l": 11,
+      "kd": "fn"
+    },
+    {
+      "k": "start",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "2f6efc8e717477da",
+      "p": "68e8c2ecfe35b6cc",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528891313,
+      "f": "server/db.js",
+      "n": "all",
+      "l": 20,
+      "kd": "fn",
+      "a": { "table": "todos" }
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "2f6efc8e717477da",
+      "t": 1796528891325,
+      "r": [],
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "68e8c2ecfe35b6cc",
+      "t": 1796528891325,
+      "r": [],
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "76d3de7f35137d65",
+      "t": 1796528891329,
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "fff587956aec10660f0d2310c8ffbd20",
+      "id": "969c7678af8d0871",
+      "t": 1796528891329,
+      "st": 200,
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "a58327e4d35a4a9a",
+      "p": "569184d126eb210f",
+      "kd": "request",
+      "side": "server",
+      "svc": "api",
+      "n": "POST /api/todos",
+      "t": 1796528895573,
+      "http": {
+        "method": "POST",
+        "path": "/api/todos",
+        "url": "/api/todos",
+        "linked": true
+      }
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "63c806b8788c71c5",
+      "p": "a58327e4d35a4a9a",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528895580,
+      "f": "server/index.js",
+      "n": "POST /api/todos",
+      "l": 11,
+      "kd": "route",
+      "a": { "req": "Request(POST /api/todos)", "res": "Response" }
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "3066d4b29e4ef5d3",
+      "p": "63c806b8788c71c5",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528895580,
+      "f": "server/todos.js",
+      "n": "addTodo",
+      "l": 15,
+      "kd": "fn",
+      "a": { "input": { "title": "Buy milk" } }
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "cafbbbf9aee11a90",
+      "p": "3066d4b29e4ef5d3",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528895580,
+      "f": "server/todos.js",
+      "n": "normalizeTitle",
+      "l": 4,
+      "kd": "fn",
+      "a": { "input": { "title": "Buy milk" } }
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "cafbbbf9aee11a90",
+      "t": 1796528895580,
+      "r": "Buy milk",
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "97b7007b49bb7212",
+      "p": "3066d4b29e4ef5d3",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528895580,
+      "f": "server/db.js",
+      "n": "insert",
+      "l": 28,
+      "kd": "fn",
+      "a": {
+        "table": "todos",
+        "row": {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        }
+      }
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "9ddf855a3b39f0c9",
+      "p": "97b7007b49bb7212",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528895580,
+      "f": "server/db.js",
+      "n": "all",
+      "l": 20,
+      "kd": "fn",
+      "a": { "table": "todos" }
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "9ddf855a3b39f0c9",
+      "t": 1796528895580,
+      "r": [],
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "a9c742d02b368b95",
+      "p": "97b7007b49bb7212",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528895580,
+      "f": "server/db.js",
+      "n": "persist",
+      "l": 16,
+      "kd": "fn"
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "a9c742d02b368b95",
+      "t": 1796528895581,
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "97b7007b49bb7212",
+      "t": 1796528895581,
+      "r": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "3066d4b29e4ef5d3",
+      "t": 1796528895581,
+      "r": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "63c806b8788c71c5",
+      "t": 1796528895581,
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "e6a4b138a489705e4c568887acd291b3",
+      "id": "a58327e4d35a4a9a",
+      "t": 1796528895581,
+      "st": 201,
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "a895793f61566e24",
+      "p": "e4666b04b0003b31",
+      "kd": "request",
+      "side": "server",
+      "svc": "api",
+      "n": "POST /api/todos",
+      "t": 1796528898218,
+      "http": {
+        "method": "POST",
+        "path": "/api/todos",
+        "url": "/api/todos",
+        "linked": true
+      }
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "65dce0b5a8b9428c",
+      "p": "a895793f61566e24",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528898219,
+      "f": "server/index.js",
+      "n": "POST /api/todos",
+      "l": 11,
+      "kd": "route",
+      "a": { "req": "Request(POST /api/todos)", "res": "Response" }
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "431a36f7b6bb9051",
+      "p": "65dce0b5a8b9428c",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528898219,
+      "f": "server/todos.js",
+      "n": "addTodo",
+      "l": 15,
+      "kd": "fn",
+      "a": { "input": { "title": "Ship Live X-ray" } }
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "d56911b80b667980",
+      "p": "431a36f7b6bb9051",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528898219,
+      "f": "server/todos.js",
+      "n": "normalizeTitle",
+      "l": 4,
+      "kd": "fn",
+      "a": { "input": { "title": "Ship Live X-ray" } }
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "d56911b80b667980",
+      "t": 1796528898219,
+      "r": "Ship Live X-ray",
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "fb42d20277cbaf1b",
+      "p": "431a36f7b6bb9051",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528898219,
+      "f": "server/db.js",
+      "n": "insert",
+      "l": 28,
+      "kd": "fn",
+      "a": {
+        "table": "todos",
+        "row": {
+          "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+          "title": "Ship Live X-ray",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:18.219Z"
+        }
+      }
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "360ad34c773b56d1",
+      "p": "fb42d20277cbaf1b",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528898219,
+      "f": "server/db.js",
+      "n": "all",
+      "l": 20,
+      "kd": "fn",
+      "a": { "table": "todos" }
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "360ad34c773b56d1",
+      "t": 1796528898219,
+      "r": [
+        {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        }
+      ],
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "af515cafb29e0277",
+      "p": "fb42d20277cbaf1b",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528898219,
+      "f": "server/db.js",
+      "n": "persist",
+      "l": 16,
+      "kd": "fn"
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "af515cafb29e0277",
+      "t": 1796528898220,
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "fb42d20277cbaf1b",
+      "t": 1796528898220,
+      "r": {
+        "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+        "title": "Ship Live X-ray",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:18.219Z"
+      },
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "431a36f7b6bb9051",
+      "t": 1796528898220,
+      "r": {
+        "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+        "title": "Ship Live X-ray",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:18.219Z"
+      },
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "65dce0b5a8b9428c",
+      "t": 1796528898220,
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "0c5e1eff217b7a3095b8c50f6c0e0764",
+      "id": "a895793f61566e24",
+      "t": 1796528898220,
+      "st": 201,
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "93759144270ebe6d",
+      "p": "9c77b760db09d331",
+      "kd": "request",
+      "side": "server",
+      "svc": "api",
+      "n": "PATCH /api/todos/d74b165c-e77c-428e-9884-49dd63da9c56/toggle",
+      "t": 1796528900270,
+      "http": {
+        "method": "PATCH",
+        "path": "/api/todos/d74b165c-e77c-428e-9884-49dd63da9c56/toggle",
+        "url": "/api/todos/d74b165c-e77c-428e-9884-49dd63da9c56/toggle",
+        "linked": true
+      }
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "24358e0e06ba9d21",
+      "p": "93759144270ebe6d",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900271,
+      "f": "server/index.js",
+      "n": "PATCH /api/todos/:id/toggle",
+      "l": 20,
+      "kd": "route",
+      "a": {
+        "req": "Request(PATCH /api/todos/d74b165c-e77c-428e-9884-49dd63da9c56/toggle)",
+        "res": "Response"
+      }
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "3a963567edec7779",
+      "p": "24358e0e06ba9d21",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900271,
+      "f": "server/todos.js",
+      "n": "toggleTodo",
+      "l": 22,
+      "kd": "fn",
+      "a": { "id": "d74b165c-e77c-428e-9884-49dd63da9c56" }
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "e597096127debdf9",
+      "p": "3a963567edec7779",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900272,
+      "f": "server/db.js",
+      "n": "find",
+      "l": 24,
+      "kd": "fn",
+      "a": { "table": "todos", "id": "d74b165c-e77c-428e-9884-49dd63da9c56" }
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "97d69222b4a87785",
+      "p": "e597096127debdf9",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900272,
+      "f": "server/db.js",
+      "n": "all",
+      "l": 20,
+      "kd": "fn",
+      "a": { "table": "todos" }
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "97d69222b4a87785",
+      "t": 1796528900272,
+      "r": [
+        {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        },
+        {
+          "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+          "title": "Ship Live X-ray",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:18.219Z"
+        }
+      ],
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "6d07a71ee5828a96",
+      "p": "e597096127debdf9",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900272,
+      "f": "server/db.js",
+      "n": "find callback",
+      "l": 25,
+      "kd": "callback",
+      "a": {
+        "row": {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        }
+      }
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "6d07a71ee5828a96",
+      "t": 1796528900272,
+      "r": true,
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "e597096127debdf9",
+      "t": 1796528900272,
+      "r": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "331f73bebb0165ef",
+      "p": "3a963567edec7779",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900272,
+      "f": "server/db.js",
+      "n": "update",
+      "l": 34,
+      "kd": "fn",
+      "a": {
+        "table": "todos",
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "changes": { "done": true }
+      }
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "d3b560b2d642a6df",
+      "p": "331f73bebb0165ef",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900272,
+      "f": "server/db.js",
+      "n": "all",
+      "l": 20,
+      "kd": "fn",
+      "a": { "table": "todos" }
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "d3b560b2d642a6df",
+      "t": 1796528900272,
+      "r": [
+        {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        },
+        {
+          "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+          "title": "Ship Live X-ray",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:18.219Z"
+        }
+      ],
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "0ba8fa1fe82d6adc",
+      "p": "331f73bebb0165ef",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900272,
+      "f": "server/db.js",
+      "n": "map callback",
+      "l": 36,
+      "kd": "callback",
+      "a": {
+        "row": {
+          "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+          "title": "Buy milk",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:15.580Z"
+        }
+      }
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "0ba8fa1fe82d6adc",
+      "t": 1796528900272,
+      "r": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": true,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "f5f9761992c7b495",
+      "p": "331f73bebb0165ef",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900272,
+      "f": "server/db.js",
+      "n": "map callback",
+      "l": 36,
+      "kd": "callback",
+      "a": {
+        "row": {
+          "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+          "title": "Ship Live X-ray",
+          "done": false,
+          "createdAt": "2026-12-06T03:48:18.219Z"
+        }
+      }
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "f5f9761992c7b495",
+      "t": 1796528900272,
+      "r": {
+        "id": "511c4376-ba03-4311-91f7-70d0f168eea5",
+        "title": "Ship Live X-ray",
+        "done": false,
+        "createdAt": "2026-12-06T03:48:18.219Z"
+      },
+      "svc": "api"
+    },
+    {
+      "k": "start",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "4efa12cb59e45d32",
+      "p": "331f73bebb0165ef",
+      "side": "server",
+      "svc": "api",
+      "t": 1796528900272,
+      "f": "server/db.js",
+      "n": "persist",
+      "l": 16,
+      "kd": "fn"
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "4efa12cb59e45d32",
+      "t": 1796528900273,
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "331f73bebb0165ef",
+      "t": 1796528900273,
+      "r": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": true,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "3a963567edec7779",
+      "t": 1796528900273,
+      "r": {
+        "id": "d74b165c-e77c-428e-9884-49dd63da9c56",
+        "title": "Buy milk",
+        "done": true,
+        "createdAt": "2026-12-06T03:48:15.580Z"
+      },
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "24358e0e06ba9d21",
+      "t": 1796528900273,
+      "svc": "api"
+    },
+    {
+      "k": "end",
+      "tr": "bd0ee4c75351fdb9c974c4f4774abf49",
+      "id": "93759144270ebe6d",
+      "t": 1796528900273,
+      "st": 200,
+      "svc": "api"
+    }
+  ],
+  "sources": {
+    "client/src/App.tsx": "import { TodoForm } from \"./components/TodoForm\";\nimport { TodoList } from \"./components/TodoList\";\nimport { useTodos } from \"./hooks/useTodos\";\n\nexport default function App() {\n  const { todos, error, addTodo, toggleTodo, removeTodo } = useTodos();\n  return (\n    <main className=\"app\">\n      <h1>Todos</h1>\n      <TodoForm onAdd={addTodo} />\n      {error && <p className=\"error\">{error}</p>}\n      <TodoList todos={todos} onToggle={toggleTodo} onRemove={removeTodo} />\n    </main>\n  );\n}\n",
+    "client/src/components/TodoForm.tsx": "import { useState, type FormEvent } from \"react\";\n\nexport function TodoForm({ onAdd }: { onAdd: (text: string) => Promise<void> }) {\n  const [text, setText] = useState(\"\");\n\n  async function handleSubmit(event: FormEvent) {\n    event.preventDefault();\n    await onAdd(text);\n    setText(\"\");\n  }\n\n  return (\n    <form className=\"todo-form\" onSubmit={handleSubmit}>\n      <input\n        value={text}\n        onChange={(e) => setText(e.target.value)}\n        placeholder=\"What needs doing?\"\n        aria-label=\"New todo\"\n      />\n      <button type=\"submit\">Add todo</button>\n    </form>\n  );\n}\n",
+    "client/src/components/TodoList.tsx": "import type { Todo } from \"../lib/api\";\n\ninterface Props {\n  todos: Todo[];\n  onToggle: (id: string) => void;\n  onRemove: (id: string) => void;\n}\n\nexport function TodoList({ todos, onToggle, onRemove }: Props) {\n  if (!todos.length) return <p className=\"empty\">Nothing to do yet.</p>;\n  return (\n    <ul className=\"todo-list\">\n      {todos.map((todo) => (\n        <li key={todo.id} className={todo.done ? \"done\" : \"\"}>\n          <label>\n            <input type=\"checkbox\" checked={todo.done} onChange={() => onToggle(todo.id)} />\n            {todo.title}\n          </label>\n          <button type=\"button\" aria-label={`Delete ${todo.title}`} onClick={() => onRemove(todo.id)}>\n            \u00d7\n          </button>\n        </li>\n      ))}\n    </ul>\n  );\n}\n",
+    "client/src/hooks/useTodos.ts": "import { useCallback, useEffect, useState } from \"react\";\nimport { createTodo, deleteTodo, fetchTodos, updateTodo, type Todo } from \"../lib/api\";\nimport { validateTitle } from \"../lib/validate\";\n\nexport function useTodos() {\n  const [todos, setTodos] = useState<Todo[]>([]);\n  const [error, setError] = useState<string | null>(null);\n\n  useEffect(() => {\n    fetchTodos()\n      .then(setTodos)\n      .catch((err) => setError(err.message));\n  }, []);\n\n  const addTodo = useCallback(async (text: string) => {\n    const problem = validateTitle(text);\n    if (problem) {\n      setError(problem);\n      return;\n    }\n    setError(null);\n    const todo = await createTodo(text.trim());\n    setTodos((current) => [...current, todo]);\n  }, []);\n\n  const toggleTodo = useCallback(async (id: string) => {\n    const updated = await updateTodo(id);\n    setTodos((current) => current.map((t) => (t.id === id ? updated : t)));\n  }, []);\n\n  const removeTodo = useCallback(async (id: string) => {\n    await deleteTodo(id);\n    setTodos((current) => current.filter((t) => t.id !== id));\n  }, []);\n\n  return { todos, error, addTodo, toggleTodo, removeTodo };\n}\n",
+    "client/src/lib/api.ts": "export interface Todo {\n  id: string;\n  title: string;\n  done: boolean;\n  createdAt: string;\n}\n\nasync function request<T>(path: string, init?: RequestInit): Promise<T> {\n  const res = await fetch(`/api${path}`, {\n    headers: { \"content-type\": \"application/json\" },\n    ...init,\n  });\n  if (!res.ok) throw new Error(`Request failed: ${res.status}`);\n  return res.json() as Promise<T>;\n}\n\nexport function fetchTodos() {\n  return request<Todo[]>(\"/todos\");\n}\n\nexport function createTodo(title: string) {\n  return request<Todo>(\"/todos\", { method: \"POST\", body: JSON.stringify({ title }) });\n}\n\nexport function updateTodo(id: string) {\n  return request<Todo>(`/todos/${id}/toggle`, { method: \"PATCH\" });\n}\n\nexport function deleteTodo(id: string) {\n  return request<{ ok: boolean }>(`/todos/${id}`, { method: \"DELETE\" });\n}\n",
+    "client/src/lib/validate.ts": "export function validateTitle(text: string): string | null {\n  const title = text.trim();\n  if (!title) return \"Write something first.\";\n  if (title.length > 80) return \"Keep it under 80 characters.\";\n  return null;\n}\n",
+    "server/db.js": "// A tiny JSON-file \"database\" so the demo has a persistence step.\nconst fs = require(\"fs\");\nconst path = require(\"path\");\n\nconst FILE = path.join(__dirname, \"data.json\");\nconst tables = load();\n\nfunction load() {\n  try {\n    return JSON.parse(fs.readFileSync(FILE, \"utf8\"));\n  } catch {\n    return { todos: [] };\n  }\n}\n\nfunction persist() {\n  fs.writeFileSync(FILE, JSON.stringify(tables, null, 2));\n}\n\nfunction all(table) {\n  return tables[table] || [];\n}\n\nfunction find(table, id) {\n  return all(table).find((row) => row.id === id) || null;\n}\n\nfunction insert(table, row) {\n  tables[table] = [...all(table), row];\n  persist();\n  return row;\n}\n\nfunction update(table, id, changes) {\n  let updated = null;\n  tables[table] = all(table).map((row) => (row.id === id ? (updated = { ...row, ...changes }) : row));\n  persist();\n  return updated;\n}\n\nfunction remove(table, id) {\n  tables[table] = all(table).filter((row) => row.id !== id);\n  persist();\n  return true;\n}\n\nmodule.exports = { all, find, insert, update, remove };\n",
+    "server/index.js": "const express = require(\"express\");\nconst { listTodos, addTodo, toggleTodo, removeTodo } = require(\"./todos\");\n\nconst app = express();\napp.use(express.json());\n\napp.get(\"/api/todos\", (req, res) => {\n  res.json(listTodos());\n});\n\napp.post(\"/api/todos\", (req, res) => {\n  try {\n    const todo = addTodo(req.body);\n    res.status(201).json(todo);\n  } catch (err) {\n    res.status(400).json({ error: err.message });\n  }\n});\n\napp.patch(\"/api/todos/:id/toggle\", (req, res) => {\n  const todo = toggleTodo(req.params.id);\n  if (!todo) return res.status(404).json({ error: \"Not found\" });\n  res.json(todo);\n});\n\napp.delete(\"/api/todos/:id\", (req, res) => {\n  removeTodo(req.params.id);\n  res.json({ ok: true });\n});\n\nconst port = process.env.API_PORT || 3001;\napp.listen(port, () => console.log(`API listening on http://localhost:${port}`));\n",
+    "server/todos.js": "const { randomUUID } = require(\"crypto\");\nconst db = require(\"./db\");\n\nfunction normalizeTitle(input) {\n  const title = String((input && input.title) || \"\").trim();\n  if (!title) throw new Error(\"Title is required\");\n  if (title.length > 80) throw new Error(\"Title is too long\");\n  return title;\n}\n\nfunction listTodos() {\n  return db.all(\"todos\");\n}\n\nfunction addTodo(input) {\n  const title = normalizeTitle(input);\n  const todo = { id: randomUUID(), title, done: false, createdAt: new Date().toISOString() };\n  db.insert(\"todos\", todo);\n  return todo;\n}\n\nfunction toggleTodo(id) {\n  const todo = db.find(\"todos\", id);\n  if (!todo) return null;\n  return db.update(\"todos\", id, { done: !todo.done });\n}\n\nfunction removeTodo(id) {\n  return db.remove(\"todos\", id);\n}\n\nmodule.exports = { listTodos, addTodo, toggleTodo, removeTodo };\n"
+  }
+}

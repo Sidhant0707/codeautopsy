@@ -14,6 +14,7 @@ import {
   isGitHubAppConfigured,
   isRepoPrivate,
 } from "@/lib/github/app";
+import { firstAcceptedToken, GITHUB_SIGN_IN, rejectedTokensMessage } from "@/lib/github/token-check";
 
 /** Private repositories are a Specialist (Pro) feature, as on the pricing page. */
 export const PRIVATE_REPOS_REQUIRE_PRO = true;
@@ -31,7 +32,7 @@ export type RepoAccess =
   | { ok: true; token?: string; via: "app" | "user" | "fallback"; isPrivate: boolean | null }
   | {
       ok: false;
-      code: "SIGN_IN_WITH_GITHUB" | "NO_REPO_ACCESS" | "PRO_REQUIRED";
+      code: "SIGN_IN_WITH_GITHUB" | "NO_REPO_ACCESS" | "PRO_REQUIRED" | "GITHUB_TOKEN_REJECTED";
       message: string;
       status: number;
     };
@@ -97,8 +98,16 @@ export async function resolveRepoAccess(owner: string, repo: string, user: Acces
     }
   }
 
-  const token = user.userToken ?? process.env.GITHUB_FALLBACK_TOKEN ?? process.env.GITHUB_TOKEN;
-  return { ok: true, token, via: user.userToken ? "user" : "fallback", isPrivate: null };
+  // The first token GitHub still accepts: an expired one shouldn't break public repos.
+  const picked = await firstAcceptedToken([
+    { token: user.userToken, source: GITHUB_SIGN_IN },
+    { token: process.env.GITHUB_FALLBACK_TOKEN, source: "GITHUB_FALLBACK_TOKEN" },
+    { token: process.env.GITHUB_TOKEN, source: "GITHUB_TOKEN" },
+  ]);
+  if (!picked.token && picked.rejected.length) {
+    return { ok: false, code: "GITHUB_TOKEN_REJECTED", status: 503, message: rejectedTokensMessage(picked.rejected) };
+  }
+  return { ok: true, token: picked.token, via: picked.source === GITHUB_SIGN_IN ? "user" : "fallback", isPrivate: null };
 }
 
 export { githubAppInstallUrl, isGitHubAppConfigured };

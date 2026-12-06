@@ -51,3 +51,6 @@ remove-comments.ts
 proxy.ts
 .vercel
 cli/node_modules/
+
+# Live X-ray: built from live-runner/src by `npm run live:build` (runs before dev and build)
+/public/live-runner/

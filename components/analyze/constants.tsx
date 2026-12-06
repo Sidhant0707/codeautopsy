@@ -5,6 +5,7 @@ import {
   GitPullRequest,
   Target,
   Cpu,
+  Radar,
 } from "lucide-react";
 
 // ─── Framer Motion ────────────────────────────────────────────────────────────
@@ -16,6 +17,7 @@ export const EXPO_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1];
 export const TAB_CONFIG = [
   { id: "overview" as const, icon: FileCode, label: "Read Docs" },
   { id: "visualizer" as const, icon: Layers, label: "Blueprint Map" },
+  { id: "live" as const, icon: Radar, label: "Live X-ray" },
   { id: "doctor" as const, icon: Activity, label: "Diagnostic Engine" },
   { id: "pr_impact" as const, icon: GitPullRequest, label: "PR Impact" },
   { id: "risk_radar" as const, icon: Target, label: "Risk Radar" },
