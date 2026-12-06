@@ -141,6 +141,8 @@ export interface PipelineResult {
   branch: string;
   commitSha: string;
   defaultBranch: string;
+  /** From GitHub's repo metadata. Private results are kept out of public badges/pages. */
+  isPrivate: boolean;
   description: string;
   stars: number;
   language: string;
@@ -238,7 +240,7 @@ function isIgnoredFile(path: string): boolean {
 }
 
 /** Which files from the repository archive we keep in memory. */
-function wantsContent(path: string, size: number): boolean {
+export function wantsContent(path: string, size: number): boolean {
   if (isIgnoredFile(path) || shouldSkipFile(path) || size > MAX_SOURCE_FILE_BYTES) return false;
   if (isGraphNode(path)) return true;
   // Configs are small; cap them like before so a huge generated JSON isn't read.
@@ -510,6 +512,7 @@ export async function runAstPipeline(
   let repo          = "Project";
   let commitSha     = "local-upload";
   let defaultBranch = "local";
+  let isPrivate     = false;
   let description   = "Locally uploaded codebase";
   let stars         = 0;
   let language      = "Mixed";
@@ -571,6 +574,7 @@ export async function runAstPipeline(
     const meta = await fetchRepoMeta(owner, repo, githubToken);
 
     defaultBranch = String(meta.default_branch);
+    isPrivate     = meta.private === true;
     description   = String(meta.description     ?? "");
     stars         = Number(meta.stargazers_count ?? 0);
     language      = String(meta.language         ?? "");
@@ -802,6 +806,7 @@ export async function runAstPipeline(
     branch:      commitSha,
     commitSha,
     defaultBranch,
+    isPrivate,
     description,
     stars,
     language,

@@ -8,14 +8,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { ratelimitAuth, ratelimitFree, ratelimitPro } from "@/lib/ratelimit";
 import { cookies, headers } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
-import { checkUsageLimit } from "@/lib/usage";
+import { checkUsageLimit, isAdmin } from "@/lib/usage";
+import { GitHubAuthError, parseRepoUrl } from "@/lib/github";
+import {
+  INSTALL_APP_MESSAGE,
+  githubUserIdOf,
+  isGitHubAppConfigured,
+  resolveRepoAccess,
+} from "@/lib/github/repo-access";
 import { processAndStoreCodebase } from "@/lib/rag";
 import {
   runAstPipeline,
   PipelineError,
   type PipelineResult,
 } from "@/lib/pipeline/ast-pipeline";
-import { GitHubAuthError } from "@/lib/github";
 
 // v15: whole-repo graph, commit-SHA cache key, Python imports, import cycles
 const ANALYSIS_VERSION = 15;
@@ -181,15 +187,36 @@ export async function POST(req: NextRequest) {
   }
 
   // ── 5. GitHub token resolution ─────────────────────────────────────────────
+  // Private repos are read through the CodeAutopsy GitHub App, and only for
+  // users whose GitHub account can see them; public repos as before.
   const provider = authUser?.app_metadata?.provider;
-  const githubToken: string | undefined =
+  let githubToken: string | undefined =
     provider === "github" && session?.provider_token
       ? session.provider_token
       : process.env.GITHUB_FALLBACK_TOKEN;
 
+  const parsedRepo = !isLocal && repoUrl ? parseRepoUrl(repoUrl) : null;
+  if (parsedRepo) {
+    const access = await resolveRepoAccess(parsedRepo.owner, parsedRepo.repo, {
+      githubUserId: githubUserIdOf(authUser),
+      isPro,
+      isAdmin: isAuthor || isAdmin(authUser?.email),
+      userToken: provider === "github" ? session?.provider_token ?? undefined : undefined,
+    });
+    if (!access.ok) {
+      return NextResponse.json({ error: access.message, code: access.code }, { status: access.status });
+    }
+    githubToken = access.token ?? githubToken;
+  }
+
   if (!githubToken) {
     return NextResponse.json({ error: "Missing GitHub token." }, { status: 500 });
   }
+
+  // Private results stay out of the shared analyses table unless you've
+  // confirmed its row-level security only lets owners read their rows.
+  const mayStore = (result: PipelineResult) =>
+    !result.isPrivate || process.env.STORE_PRIVATE_ANALYSES === "true";
 
   // ── 6. Streaming response ──────────────────────────────────────────────────
   const encoder = new TextEncoder();
@@ -239,7 +266,7 @@ export async function POST(req: NextRequest) {
         //    reflects every analysis, even re-runs of cached repos.
         //    For cached results, re-use the cached result_json so no
         //    re-processing is needed but the timestamp is always fresh.
-        if (!isLocal && userId) {
+        if (!isLocal && userId && mayStore(result)) {
           try {
             const { error: insertError } = await supabase.from("analyses").insert({
               repo_url:         repoUrl,
@@ -271,7 +298,7 @@ export async function POST(req: NextRequest) {
         }
 
         // For anonymous users, only insert if result is fresh (original behavior)
-        if (!isLocal && !userId && !result.cached) {
+        if (!isLocal && !userId && !result.cached && mayStore(result)) {
           try {
             const { error: insertError } = await supabase.from("analyses").insert({
               repo_url:         repoUrl,
@@ -307,6 +334,8 @@ export async function POST(req: NextRequest) {
 
         if (err instanceof GitHubAuthError || message === "REQUIRE_GITHUB_AUTH") {
           safe.sendError("REQUIRE_GITHUB_AUTH", { message: "GitHub auth required." });
+        } else if (message === "Repository not found or you do not have access" && isGitHubAppConfigured()) {
+          safe.sendError(INSTALL_APP_MESSAGE, { code: "INSTALL_APP" });
         } else if (err instanceof PipelineError) {
           safe.sendError(message, { code: err.code });
         } else {

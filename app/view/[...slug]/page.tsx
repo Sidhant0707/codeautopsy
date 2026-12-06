@@ -56,7 +56,8 @@ export default async function ViewAutopsyPage({ params }: Props) {
     .limit(1)
     .maybeSingle();
 
-  if (error || !data) {
+  // Private repositories are never shown on this public page.
+  if (error || !data || data.result_json?.isPrivate === true) {
     return (
       <div className="min-h-screen bg-[#0e0e0e] text-white flex flex-col items-center justify-center p-6 text-center">
         <div className="w-16 h-16 bg-red-500/10 border border-red-500/20 rounded-2xl flex items-center justify-center mb-6">

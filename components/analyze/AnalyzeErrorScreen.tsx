@@ -15,6 +15,12 @@ export default function AnalyzeErrorScreen({
 }: AnalyzeErrorScreenProps) {
   const router = useRouter();
 
+  // Private-repo errors come with a clear next step.
+  const appSlug = process.env.NEXT_PUBLIC_GITHUB_APP_SLUG;
+  const needsApp = /GitHub App/.test(error) && Boolean(appSlug);
+  const needsGitHubSignIn = /Sign in with GitHub/.test(error);
+  const needsPlan = /Specialist plan/.test(error);
+
   return (
     <div className="h-screen w-screen bg-[#0a0a0a] flex flex-col items-center justify-center font-satoshi p-4">
       <div
@@ -47,7 +53,26 @@ export default function AnalyzeErrorScreen({
         </div>
 
         <div className="flex flex-col gap-3">
-          {isRateLimit && (
+          {needsApp && (
+            <a
+              href={`https://github.com/apps/${appSlug}/installations/new`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full px-6 py-3 rounded-xl bg-white text-black font-bold text-sm hover:scale-[1.02] transition-transform"
+            >
+              Install the GitHub App
+            </a>
+          )}
+          {needsGitHubSignIn && (
+            <motion.button
+              whileTap={{ scale: 0.97 }}
+              onClick={() => router.push("/login")}
+              className="w-full px-6 py-3 rounded-xl bg-white text-black font-bold text-sm hover:scale-[1.02] transition-transform"
+            >
+              Sign in with GitHub
+            </motion.button>
+          )}
+          {(isRateLimit || needsPlan) && (
             <motion.button
               whileTap={{ scale: 0.97 }}
               onClick={() => router.push("/pricing")}
