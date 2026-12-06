@@ -9,8 +9,8 @@ import { createClient } from "@/lib/supabase-server";
 import { isAdmin } from "@/lib/usage";
 import { githubUserIdOf, resolveRepoAccess } from "@/lib/github/repo-access";
 import { fetchLatestCommitSha } from "@/lib/github";
-import { disabledMessage, liveSettings } from "@/lib/live/config";
-import { clearActive, consumeRun, getActive, refundRun, setActive } from "@/lib/live/quota";
+import { allowanceFor, disabledMessage, liveSettings } from "@/lib/live/config";
+import { clearActive, consumeRun, getActive, getRunsUsed, refundRun, setActive } from "@/lib/live/quota";
 import { startSandbox, stopSandbox } from "@/lib/live/providers";
 import type { LiveSession } from "@/lib/live/types";
 
@@ -44,12 +44,31 @@ async function resolveTarballUrl(owner: string, repo: string, sha: string, priva
 
 export async function GET() {
   const s = liveSettings();
+  // The visitor's own allowance, so the intro shows what they can actually run.
+  let who = { signedIn: false, isPro: false, isAdmin: false, used: 0 };
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      const { data: profile } = await supabase.from("profiles").select("plan_tier").eq("id", user.id).single();
+      const used = await getRunsUsed(user.id).catch(() => 0);
+      who = { signedIn: true, isPro: profile?.plan_tier === "pro", isAdmin: isAdmin(user.email), used };
+    }
+  } catch {
+    /* treat as signed out */
+  }
+  const minutes = (ms: number) => Math.round(ms / 60_000);
   return json(200, {
     enabled: s.provider !== "none",
     provider: s.provider,
     message: disabledMessage(s.provider),
-    runsPerDay: { free: s.runsPerDayFree, pro: s.runsPerDayPro },
-    maxSessionMinutes: { free: Math.round(s.maxSessionMsFree / 60000), pro: Math.round(s.maxSessionMsPro / 60000) },
+    you: allowanceFor(who, s),
+    plans: {
+      free: { runsPerDay: s.runsPerDayFree, maxSessionMinutes: minutes(s.maxSessionMsFree) },
+      pro: { runsPerDay: s.runsPerDayPro, maxSessionMinutes: minutes(s.maxSessionMsPro) },
+    },
   });
 }
 
@@ -98,9 +117,13 @@ export async function POST(req: NextRequest) {
     const quota = await consumeRun(user.id, isPro ? settings.runsPerDayPro : settings.runsPerDayFree);
     counted = quota.ok;
     if (!quota.ok) {
+      if (quota.limit === 0) {
+        return json(403, { error: "LIVE_PRO_ONLY", message: "Running repositories is part of the Specialist plan." });
+      }
+      const runs = quota.limit === 1 ? "run" : `${quota.limit} runs`;
       return json(429, {
         error: "LIVE_LIMIT",
-        message: `You've used today's ${quota.limit} Live X-ray runs.${isPro ? "" : " The Specialist plan includes more."}`,
+        message: `You've used today's Live X-ray ${runs}. It resets at midnight UTC.${isPro ? "" : " The Specialist plan includes more."}`,
       });
     }
   }

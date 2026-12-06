@@ -63,6 +63,12 @@ export async function consumeRun(userId: string, limit: number): Promise<{ ok: b
   return { ok: used <= limit, used, limit };
 }
 
+/** Runs counted today, without counting a new one. */
+export async function getRunsUsed(userId: string): Promise<number> {
+  const n = Number(await getKey(`live:runs:${userId}:${today()}`));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /** Gives a run back when starting failed for a reason that isn't the user's (download or sandbox errors). */
 export async function refundRun(userId: string): Promise<void> {
   const key = `live:runs:${userId}:${today()}`;

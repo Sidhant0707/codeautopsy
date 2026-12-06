@@ -42,8 +42,8 @@ export default function BrowserWindow({ url, live, placeholder, inspecting, onIn
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#111116] shadow-2xl">
-      <div className="flex items-center gap-2 border-b border-white/10 bg-[#16161d] px-3 py-2">
-        <div className="flex gap-1.5 pr-1" aria-hidden="true">
+      <div className="flex items-center gap-1 border-b border-white/10 bg-[#16161d] px-2 py-1.5 sm:gap-2 sm:px-3 sm:py-2">
+        <div className="hidden gap-1.5 pr-1 sm:flex" aria-hidden="true">
           <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]/80" />
           <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]/80" />
           <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]/80" />
@@ -102,7 +102,9 @@ export default function BrowserWindow({ url, live, placeholder, inspecting, onIn
             key={url}
             src={url}
             title="The repository's app, running in a sandbox"
-            className="absolute inset-0 h-full w-full border-0"
+            // The page is dark (color-scheme: dark). Reset it here so the app inside renders as in
+            // its own tab: a dark-themed app with no background keeps its dark canvas instead of white.
+            className="absolute inset-0 h-full w-full border-0 [color-scheme:normal]"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
             allow="clipboard-read; clipboard-write"
           />

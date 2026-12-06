@@ -2,7 +2,9 @@
 import { buildInteractions, displayName, interactionLabel, playbackSteps, shortPath, shortRoute } from "../live/trace";
 import { layoutScene } from "../live/layout";
 import { consumeRun, refundRun } from "../live/quota";
-import type { LiveRawEvent, LiveSpan } from "../live/types";
+import { callPath, codeFocus, filesTouched, firstStepIn, parseSrc, pickerLabels, timeUntil } from "../live/inspect";
+import { allowanceFor, liveSettings } from "../live/config";
+import type { LiveInteraction, LiveRawEvent, LiveSpan } from "../live/types";
 
 const TR = "a".repeat(32);
 
@@ -210,6 +212,97 @@ describe("daily runs", () => {
       expect(await consumeRun(user, 2)).toMatchObject({ ok: false, used: 3 });
     } finally {
       if (saved !== undefined) process.env.UPSTASH_REDIS_REST_URL = saved;
+    }
+  });
+});
+
+describe("inspector helpers", () => {
+  const { browser, server } = session({ linked: true });
+  const [it1] = buildInteractions(browser, server);
+  const steps = playbackSteps(it1, { showRenders: false, showCallbacks: false });
+  const idx = (id: string) => steps.findIndex((s) => s.span.id === id);
+
+  it("parses element source tags", () => {
+    expect(parseSrc("client/src/components/TodoForm.tsx:20")).toEqual({ file: "client/src/components/TodoForm.tsx", line: 20 });
+    expect(parseSrc("a/b.tsx:7:3")).toEqual({ file: "a/b.tsx", line: 7 });
+    expect(parseSrc("no-line")).toBe(null);
+    expect(parseSrc(null)).toBe(null);
+  });
+
+  it("builds the call path from the first call down to a step", () => {
+    expect(callPath(steps, idx("s4")).map((s) => s.span.id)).toEqual(["b1", "b2", "b4", "s1", "s2", "s3", "s4"]);
+    expect(callPath(steps, -1)).toEqual([]);
+  });
+
+  it("shows the right code for each kind of step", () => {
+    expect(codeFocus(steps, -1, it1)).toEqual({ file: "client/src/components/TodoForm.tsx", line: 20 });
+    expect(codeFocus(steps, idx("b2"), it1)).toEqual({ file: "client/src/hooks/useTodos.ts", line: 18 });
+    // A fetch shows the code that made it; a request shows the handler that ran; a query the function that sent it.
+    expect(codeFocus(steps, idx("b4"), it1)).toEqual({ file: "client/src/hooks/useTodos.ts", line: 18 });
+    expect(codeFocus(steps, idx("s1"), it1)).toEqual({ file: "server/index.js", line: 12 });
+    expect(codeFocus(steps, idx("s4"), it1)).toEqual({ file: "server/todos.js", line: 4 });
+  });
+
+  it("tells apart actions that read the same in the replay picker", () => {
+    const fake = (id: string, start: number, text: string, type: LiveInteraction["type"] = "server"): LiveInteraction => ({
+      id, traceId: id, type, start, end: start, target: { tag: "request", text }, roots: [], spanCount: 1, serverSpanCount: 1, errors: [], files: [],
+    });
+    const utc = (ms: number) => new Date(ms).toISOString().slice(11, 19);
+    const t0 = Date.UTC(2026, 11, 6, 14, 1, 5);
+    // Newest first, as the picker lists them.
+    const labels = pickerLabels([fake("c", t0 + 9000, "GET /"), fake("b", t0 + 400, "GET /"), fake("x", t0 + 300, "Add todo", "click"), fake("a", t0, "GET /")], utc);
+    expect(labels.get("x")).toBe('Click "Add todo"');
+    expect(labels.get("a")).toBe("GET / · 14:01:05");
+    expect(labels.get("b")).toBe("GET / · 14:01:05 (2)");
+    expect(labels.get("c")).toBe("GET / · 14:01:14");
+    // No timestamp: numbers alone keep them apart.
+    const untimed = pickerLabels([fake("z", 0, "GET /"), fake("y", 0, "GET /")], utc);
+    expect([untimed.get("z"), untimed.get("y")]).toEqual(["GET /", "GET / (2)"]);
+  });
+
+  it("lists the files a click touched, clicked element first", () => {
+    expect(filesTouched(steps, it1)).toEqual(["client/src/components/TodoForm.tsx", "client/src/hooks/useTodos.ts", "server/index.js", "server/todos.js"]);
+    expect(firstStepIn(steps, "server/todos.js")).toBe(idx("s3"));
+    expect(firstStepIn(steps, "nowhere.ts")).toBe(-1);
+  });
+
+  it("formats the time until a reset", () => {
+    const now = Date.parse("2026-12-06T18:00:00Z");
+    expect(timeUntil("2026-12-07T00:00:00Z", now)).toBe("6h 0m");
+    expect(timeUntil("2026-12-06T18:05:30Z", now)).toBe("6m");
+    expect(timeUntil("2026-12-06T17:00:00Z", now)).toBe("0m");
+  });
+});
+
+describe("run allowance", () => {
+  const saved = { ...process.env };
+  const settings = () => liveSettings();
+  const now = new Date("2026-12-06T18:30:00Z");
+
+  it("uses the chosen defaults and accepts 0 to make running Pro-only", () => {
+    for (const k of ["LIVE_RUNS_PER_DAY_FREE", "LIVE_RUNS_PER_DAY_PRO", "LIVE_MAX_SESSION_MS_FREE", "LIVE_MAX_SESSION_MS_PRO"]) delete process.env[k];
+    try {
+      expect(settings()).toMatchObject({ runsPerDayFree: 1, runsPerDayPro: 10, maxSessionMsFree: 600000, maxSessionMsPro: 1800000 });
+      process.env.LIVE_RUNS_PER_DAY_FREE = "0";
+      process.env.LIVE_RUNS_PER_DAY_PRO = "nonsense";
+      expect(settings()).toMatchObject({ runsPerDayFree: 0, runsPerDayPro: 10 });
+    } finally {
+      process.env = { ...saved };
+    }
+  });
+
+  it("works out what each visitor can run", () => {
+    for (const k of ["LIVE_RUNS_PER_DAY_FREE", "LIVE_RUNS_PER_DAY_PRO", "LIVE_MAX_SESSION_MS_FREE", "LIVE_MAX_SESSION_MS_PRO"]) delete process.env[k];
+    try {
+      const s = settings();
+      const resetsAt = "2026-12-07T00:00:00.000Z";
+      expect(allowanceFor({ signedIn: false, isPro: false, isAdmin: false, used: 0 }, s, now)).toEqual({ plan: "guest", runsPerDay: 1, runsLeft: null, maxSessionMinutes: 10, resetsAt });
+      expect(allowanceFor({ signedIn: true, isPro: false, isAdmin: false, used: 0 }, s, now)).toEqual({ plan: "free", runsPerDay: 1, runsLeft: 1, maxSessionMinutes: 10, resetsAt });
+      expect(allowanceFor({ signedIn: true, isPro: false, isAdmin: false, used: 3 }, s, now).runsLeft).toBe(0);
+      expect(allowanceFor({ signedIn: true, isPro: true, isAdmin: false, used: 2 }, s, now)).toEqual({ plan: "pro", runsPerDay: 10, runsLeft: 8, maxSessionMinutes: 30, resetsAt });
+      expect(allowanceFor({ signedIn: true, isPro: true, isAdmin: true, used: 50 }, s, now)).toEqual({ plan: "admin", runsPerDay: null, runsLeft: null, maxSessionMinutes: 30, resetsAt });
+    } finally {
+      process.env = { ...saved };
     }
   });
 });

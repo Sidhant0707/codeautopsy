@@ -124,10 +124,10 @@ How it works:
 E2B_API_KEY=e2b_...
 # Optional (defaults shown)
 # LIVE_E2B_TEMPLATE=codeautopsy-live
-# LIVE_RUNS_PER_DAY_FREE=3
-# LIVE_RUNS_PER_DAY_PRO=25
-# LIVE_MAX_SESSION_MS_FREE=1200000   # 20 minutes
-# LIVE_MAX_SESSION_MS_PRO=3000000    # 50 minutes (E2B Hobby sessions end at 1 hour)
+# LIVE_RUNS_PER_DAY_FREE=1           # 0 makes running repos Specialist-only
+# LIVE_RUNS_PER_DAY_PRO=10
+# LIVE_MAX_SESSION_MS_FREE=600000    # 10 minutes
+# LIVE_MAX_SESSION_MS_PRO=1800000    # 30 minutes (E2B Hobby sessions end at 1 hour)
 # LIVE_IDLE_TIMEOUT_MS=600000        # stop when the page hasn't checked in for 10 minutes
 # LIVE_PROVIDER=none                 # turn Live X-ray off
 ```

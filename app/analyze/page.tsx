@@ -174,7 +174,7 @@ const AnalyzeContent = memo(() => {
     return <GitHubAuthModal onLogin={handleGitHubLogin} />;
 
   return (
-    <div className="h-screen w-screen bg-[#0a0a0a] text-slate-200 overflow-hidden flex flex-col font-satoshi">
+    <div className="h-screen supports-[height:100dvh]:h-dvh w-screen bg-[#0a0a0a] text-slate-200 overflow-hidden flex flex-col font-satoshi">
       <AnalyzeHeader
         data={data}
         source={source}
