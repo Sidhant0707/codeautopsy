@@ -68,9 +68,37 @@ Supabase PostgreSQL caching keyed by `repo_url + commit_sha + analysis_version`.
 
 ---
 
-## Private repo support
+## Private repos and pull request comments (GitHub App)
 
-Authenticate with GitHub and run CodeAutopsy against your actual production codebase. Not just public demos.
+Private repositories are read through the **CodeAutopsy GitHub App**, which only gets read access to the code of the repos you choose. Signed-in users can analyze a private repo when the app is installed on it and their GitHub account can see the repo (Specialist plan).
+
+The same app posts a **blast-radius comment on every pull request**: which files import the changed files (up to 3 levels), which pages and API routes are affected, and a check for secrets in added lines. It updates one comment on each push instead of adding new ones.
+
+### Setting up the app (once, free)
+
+1. Go to **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**.
+2. Fill in:
+   - **Name:** e.g. `CodeAutopsy` (its URL name becomes the slug below)
+   - **Homepage URL:** `https://codeautopsy-lyart.vercel.app`
+   - **Webhook URL:** `https://codeautopsy-lyart.vercel.app/api/webhooks/github`
+   - **Webhook secret:** a long random string (`openssl rand -hex 32`)
+3. **Repository permissions:** Contents → Read-only, Metadata → Read-only, Pull requests → Read and write. Nothing else.
+4. **Subscribe to events:** Pull request.
+5. **Where can this app be installed:** Any account.
+6. Create it, then **Generate a private key** (downloads a `.pem` file).
+7. Add these environment variables in Vercel (Production and Preview), then redeploy:
+
+```env
+GITHUB_APP_ID=123456                       # "App ID" on the app's page
+GITHUB_APP_PRIVATE_KEY=-----BEGIN RSA...   # the whole .pem file (newlines or \n are both fine)
+GITHUB_APP_WEBHOOK_SECRET=...              # the webhook secret from step 2
+NEXT_PUBLIC_GITHUB_APP_SLUG=codeautopsy    # from https://github.com/apps/<slug>
+# Optional: also cache private analyses in the analyses table. Only turn this on
+# after confirming its row-level security lets users read only their own rows.
+# STORE_PRIVATE_ANALYSES=true
+```
+
+Install link for users: `https://github.com/apps/<slug>/installations/new`.
 
 ---
 
@@ -138,7 +166,11 @@ GITHUB_TOKEN=your_github_token
 GITHUB_FALLBACK_TOKEN=your_fallback_token
 GROQ_API_KEY=your_groq_api_key
 GEMINI_API_KEY=your_gemini_api_key
-GITHUB_WEBHOOK_SECRET=random_string_also_set_in_github_webhook_settings
+# GitHub App (private repos + PR comments), see "Setting up the app" above
+GITHUB_APP_ID=your_app_id
+GITHUB_APP_PRIVATE_KEY=your_app_private_key_pem
+GITHUB_APP_WEBHOOK_SECRET=your_app_webhook_secret
+NEXT_PUBLIC_GITHUB_APP_SLUG=your_app_slug
 USE_CEREBRAS_FOR_ANALYSIS=true
 # Optional model overrides
 # GROQ_MODEL_PRIMARY=openai/gpt-oss-120b

@@ -44,7 +44,8 @@ export async function GET(req: NextRequest) {
     let statusText = "Unscanned";
 
     
-    if (cached?.result_json?.healthMetrics) {
+    // Private repositories never get a public grade.
+    if (cached?.result_json?.healthMetrics && cached.result_json.isPrivate !== true) {
       const metrics = cached.result_json.healthMetrics;
       // "N/A" (no import graph) doesn't fit the grade box; show a dash instead.
       grade = metrics.grade === "N/A" ? "-" : metrics.grade;

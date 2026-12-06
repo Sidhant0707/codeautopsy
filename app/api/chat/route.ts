@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase-server";
 import { ratelimitChatAnon } from "@/lib/ratelimit";
-import { checkUsageLimit } from "@/lib/usage";
+import { checkUsageLimit, isAdmin } from "@/lib/usage";
+import { githubUserIdOf, resolveRepoAccess } from "@/lib/github/repo-access";
 import {
   buildChatPrompt,
   fetchChatFiles,
@@ -83,6 +84,8 @@ export async function POST(req: NextRequest) {
   let isPro = false;
   let isSignedIn = false;
   let userGithubToken: string | undefined;
+  let githubUserId: string | undefined;
+  let userIsAdmin = false;
 
   try {
     const supabase = await createClient();
@@ -93,6 +96,8 @@ export async function POST(req: NextRequest) {
 
     if (user) {
       isSignedIn = true;
+      githubUserId = githubUserIdOf(user);
+      userIsAdmin = isAdmin(user.email);
       // Users who signed in with GitHub read files with their own token (same as /api/analyze).
       if (user.app_metadata?.provider === "github") {
         const { data: { session } } = await supabase.auth.getSession();
@@ -150,8 +155,16 @@ export async function POST(req: NextRequest) {
   if (repoInfo) {
     let files: ChatFile[] = parseInlineFiles(inlineFiles, maxFiles, contextSize);
     if (files.length === 0 && repoInfo.files.length > 0) {
-      const token = userGithubToken ?? process.env.GITHUB_FALLBACK_TOKEN ?? process.env.GITHUB_TOKEN;
-      files = await fetchChatFiles(repoInfo, token);
+      // Same rules as analysis: private repos only through the GitHub App,
+      // for users whose GitHub account can see them.
+      const access = await resolveRepoAccess(repoInfo.owner, repoInfo.repo, {
+        githubUserId,
+        isPro,
+        isAdmin: userIsAdmin,
+        userToken: userGithubToken,
+      });
+      if (!access.ok) return errorResponse(access.message, access.status);
+      files = await fetchChatFiles(repoInfo, access.token);
     }
     ({ prompt: systemPrompt, sources } = buildChatPrompt(repoInfo, files, String(question), contextSize));
   } else {
