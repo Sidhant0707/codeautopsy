@@ -123,7 +123,7 @@ export const pricingPlans = [
     description: "For engineers using CodeAutopsy in daily work.",
     features: [
       "100 autopsies / day",
-      "Private repositories (coming soon)",
+      "Private repositories (GitHub App)",
       "Advanced model routing",
       "Markdown exports",
       "Larger repo chat context",

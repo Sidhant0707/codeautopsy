@@ -366,7 +366,21 @@ export default function RepoChat({
           ]);
           return;
         }
-        if (!response.ok) throw new Error("Network response was not ok");
+        if (!response.ok) {
+          // Show the server's reason (e.g. private repo access) when it gives one.
+          const reason = await response
+            .json()
+            .then((j: { error?: string }) => j?.error)
+            .catch(() => undefined);
+          if (reason) {
+            setMessages((prev) => [
+              ...prev,
+              { id: (Date.now() + 1).toString(), role: "ai", content: `\`[${reason}]\`` },
+            ]);
+            return;
+          }
+          throw new Error("Network response was not ok");
+        }
         if (!response.body) throw new Error("No response body");
 
         const aiMsgId = (Date.now() + 1).toString();
