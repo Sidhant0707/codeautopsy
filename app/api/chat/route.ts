@@ -3,6 +3,13 @@ import { createClient } from "@/lib/supabase-server";
 import { ratelimitChatAnon } from "@/lib/ratelimit";
 import { checkUsageLimit } from "@/lib/usage";
 import {
+  buildChatPrompt,
+  fetchChatFiles,
+  parseChatRepo,
+  parseInlineFiles,
+  type ChatFile,
+} from "@/lib/chat/context";
+import {
   GROQ_MODELS,
   reasoningParams,
   CHAT_MAX_MESSAGES,
@@ -21,11 +28,13 @@ const GROQ_URL     = "https://api.groq.com/openai/v1/chat/completions";
 const FREE_MODEL        = GROQ_MODELS.fast;
 const FREE_CONTEXT_SIZE = 6_000;
 const FREE_MAX_TOKENS   = 1_024;
+const FREE_MAX_FILES    = 5;
 
 // Pro tier  
 const PRO_MODEL        = GROQ_MODELS.primary;
 const PRO_CONTEXT_SIZE = 14_000;
 const PRO_MAX_TOKENS   = 2_048;
+const PRO_MAX_FILES    = 8;
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface ChatMessage {
@@ -35,6 +44,11 @@ interface ChatMessage {
 
 interface RequestBody {
   messages: ChatMessage[];
+  /** New clients: repo identity + the files to read, chosen in the browser. */
+  repo?: unknown;
+  /** Local uploads only: file contents, since GitHub can't serve them. */
+  inlineFiles?: unknown;
+  /** Old clients (open tabs from before this deploy): the whole analysis. */
   repoContext?: unknown;
 }
 
@@ -59,7 +73,7 @@ export async function POST(req: NextRequest) {
     return errorResponse("Invalid JSON body.", 400);
   }
 
-  const { messages, repoContext } = body;
+  const { messages, repoContext, repo, inlineFiles } = body;
 
   if (!Array.isArray(messages) || messages.length === 0) {
     return errorResponse("'messages' must be a non-empty array.", 400);
@@ -68,6 +82,7 @@ export async function POST(req: NextRequest) {
   // 3. Auth + plan check via Supabase
   let isPro = false;
   let isSignedIn = false;
+  let userGithubToken: string | undefined;
 
   try {
     const supabase = await createClient();
@@ -78,6 +93,11 @@ export async function POST(req: NextRequest) {
 
     if (user) {
       isSignedIn = true;
+      // Users who signed in with GitHub read files with their own token (same as /api/analyze).
+      if (user.app_metadata?.provider === "github") {
+        const { data: { session } } = await supabase.auth.getSession();
+        userGithubToken = session?.provider_token ?? undefined;
+      }
       // Fetch plan tier
       const { data: profile } = await supabase
         .from("profiles")
@@ -120,20 +140,31 @@ export async function POST(req: NextRequest) {
   const contextSize = isPro ? PRO_CONTEXT_SIZE : FREE_CONTEXT_SIZE;
   const maxTokens   = isPro ? PRO_MAX_TOKENS   : FREE_MAX_TOKENS;
 
-  // 5. Build system prompt with truncated repo context
-  const contextText = repoContext
-    ? JSON.stringify(repoContext).slice(0, contextSize)
-    : "No repository context provided.";
+  // 5. Build the system prompt from the files that matter for this question
+  const question = [...messages].reverse().find((m) => m?.role === "user")?.content ?? "";
+  const maxFiles = isPro ? PRO_MAX_FILES : FREE_MAX_FILES;
+  const repoInfo = parseChatRepo(repo, maxFiles);
+  let systemPrompt: string;
+  let sources: string[] = [];
 
-  const systemPrompt = `You are a Senior Systems Architect with deep expertise in software design, \
-architecture patterns, and code analysis.
-
-Analyze the repository context below to answer the user's questions accurately and concisely. \
-When referencing files or modules, cite them by name. If the context is insufficient to answer \
-definitively, say so clearly rather than guessing.
+  if (repoInfo) {
+    let files: ChatFile[] = parseInlineFiles(inlineFiles, maxFiles, contextSize);
+    if (files.length === 0 && repoInfo.files.length > 0) {
+      const token = userGithubToken ?? process.env.GITHUB_FALLBACK_TOKEN ?? process.env.GITHUB_TOKEN;
+      files = await fetchChatFiles(repoInfo, token);
+    }
+    ({ prompt: systemPrompt, sources } = buildChatPrompt(repoInfo, files, String(question), contextSize));
+  } else {
+    // Old clients: truncated analysis JSON (kept so open tabs keep working).
+    const contextText = repoContext
+      ? JSON.stringify(repoContext).slice(0, contextSize)
+      : "No repository context provided.";
+    systemPrompt = `You are a Senior Systems Architect. Answer questions about the repository below \
+accurately and concisely, citing files by name. If the context is insufficient, say so.
 
 REPOSITORY CONTEXT (JSON):
 ${contextText}`;
+  }
 
   // Only recent user/assistant turns are accepted from the client
   const history = messages
@@ -187,8 +218,10 @@ ${contextText}`;
     headers: {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache, no-transform",
-      "X-Accel-Buffering": "no",      
+      "X-Accel-Buffering": "no",
       Connection: "keep-alive",
+      // Files the answer was based on, shown under the reply.
+      "X-Chat-Sources": sources.map(encodeURIComponent).join(","),
     },
   });
 }

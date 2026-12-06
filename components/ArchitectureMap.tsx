@@ -1575,6 +1575,7 @@ export default function ArchitectureMap({
   prChangedFiles = [],
   pageRankScores = {},
   betweennessScores = {},
+  importCycles,
 }: {
   dependencyGraph: Record<string, string[]>;
   entryPoints: string[];
@@ -1582,6 +1583,8 @@ export default function ArchitectureMap({
   prChangedFiles?: string[];
   pageRankScores?: Record<string, number>;
   betweennessScores?: Record<string, number>;
+  /** Runtime import cycles from the server (type-only imports excluded). */
+  importCycles?: string[][];
 }) {
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const previousGraphRef = useRef<string>("");
@@ -1593,10 +1596,22 @@ export default function ArchitectureMap({
 
   // ── Derived data from graph (stable per analysis session) ────────────────
 
-  const { cycleNodes, cycleCount } = useMemo(
-    () => detectCircularDependencies(dependencyGraph),
-    [dependencyGraph],
-  );
+  const { cycleNodes, cycleCount } = useMemo(() => {
+    // Prefer the server's cycles: they ignore `import type` and lazy imports,
+    // which can't cause load-time loops. Older analyses don't have them.
+    if (importCycles) {
+      const nodes = new Set<string>();
+      let count = 0;
+      for (const group of importCycles) {
+        const shown = group.filter((f) => f in dependencyGraph);
+        if (shown.length === 0) continue;
+        count++;
+        shown.forEach((f) => nodes.add(f));
+      }
+      return { cycleNodes: nodes, cycleCount: count };
+    }
+    return detectCircularDependencies(dependencyGraph);
+  }, [dependencyGraph, importCycles]);
 
   const heatmapColors = useMemo(
     () => computeHeatmapColors(fileMetrics),

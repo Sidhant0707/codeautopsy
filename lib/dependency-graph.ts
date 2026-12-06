@@ -1,4 +1,5 @@
-import { resolveImportAlias, extractAliasesFromTsConfig } from "./resolve-aliases";
+import { buildAliasResolver, dirname, joinPath, parseJsonc, type AliasResolver } from "./resolve-aliases";
+import { extractPythonImports, resolvePythonImports } from "./python-imports";
 import { TraversalNode } from "./debug/types";
 
 export interface DependencyGraph {
@@ -52,72 +53,148 @@ function extractHtmlDependencies(content: string): string[] {
   return deps;
 }
 
-function resolveImport(importPath: string, dir: string): string {
-  const parts = (dir ? dir + "/" + importPath : importPath).split("/");
-  const resolved: string[] = [];
+// ─── JS/TS import specifiers ─────────────────────────────────────────────────
 
-  for (const part of parts) {
-    if (part === "..") resolved.pop();
-    else if (part !== ".") resolved.push(part);
-  }
+// Groups: 1 = "type " (import type / export type), 2 = import clause, 3 = specifier
+const STATIC_IMPORT_RE = /(?:^|[^\w$.])(?:import|export)\s+(type\s+)?(?:([\w$*{},\s]+?)\s+from\s+)?['"`]([^'"`\n]+)['"`]/g;
+const DYNAMIC_IMPORT_RE = /(?:^|[^\w$.])import\s*\(\s*['"`]([^'"`\n]+)['"`]\s*\)/g;
+const REQUIRE_RE = /(?:^|[^\w$.])require\s*\(\s*['"`]([^'"`\n]+)['"`]\s*\)/g;
 
-  return resolved.join("/");
+/** `{ type A, type B }` — every named import is type-only, so TS removes the import. */
+function isTypeOnlyClause(clause: string | undefined): boolean {
+  if (!clause) return false;
+  const braces = clause.trim().match(/^\{([\s\S]*)\}$/);
+  if (!braces) return false;
+  const names = braces[1].split(",").map((n) => n.trim()).filter(Boolean);
+  return names.length > 0 && names.every((n) => n.startsWith("type "));
 }
 
-function extractImports(content: string, currentFile: string, aliases: Record<string, string[]>): string[] {
-  const imports: string[] = [];
-  const dir = currentFile.split("/").slice(0, -1).join("/");
-
-  const es6Regex = /(?:import|export)\s+(?:[\w*{},\s]+\s+from\s+)?['"`]([^'"`]+)['"`]/g;
-  const cjsRegex = /require\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
-
-  let match;
-
-  while ((match = es6Regex.exec(content)) !== null) {
-    const importPath = match[1];
-
-    if (importPath.startsWith(".")) {
-      imports.push(resolveImport(importPath, dir));
-    } else if (importPath.startsWith("@/") || importPath.startsWith("~/")) {
-      imports.push(resolveImportAlias(importPath, aliases));
-    } else if (!importPath.includes("/")) {
-      continue;
-    } else {
-      imports.push(importPath);
-    }
-  }
-
-  while ((match = cjsRegex.exec(content)) !== null) {
-    const importPath = match[1];
-
-    if (importPath.startsWith(".")) {
-      imports.push(resolveImport(importPath, dir));
-    } else if (importPath.startsWith("@/") || importPath.startsWith("~/")) {
-      imports.push(resolveImportAlias(importPath, aliases));
-    }
-  }
-
-  return imports;
+/** Removes // and /* *\/ comments, leaving string and template literals intact. */
+export function stripJsComments(content: string): string {
+  return content.replace(
+    /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+    (m) => (m.startsWith("//") || m.startsWith("/*") ? " " : m),
+  );
 }
 
-function resolveToActualFile(importPath: string, allFiles: string[]): string | null {
-  const extensions = [".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".css", ".html"];
-  const possibleBasePaths = [importPath, `src/${importPath}`];
+/**
+ * Returns every module specifier a JS/TS file imports.
+ * With `runtimeOnly`, leaves out imports that don't run when the module loads:
+ * type-only imports (erased by TypeScript) and dynamic import() (lazy).
+ */
+export function extractJsSpecifiers(source: string, runtimeOnly = false): string[] {
+  const content = stripJsComments(source);
+  const specs: string[] = [];
+  let m: RegExpExecArray | null;
 
-  for (const basePath of possibleBasePaths) {
-    if (allFiles.includes(basePath)) return basePath;
+  STATIC_IMPORT_RE.lastIndex = 0;
+  while ((m = STATIC_IMPORT_RE.exec(content)) !== null) {
+    if (runtimeOnly && (m[1] || isTypeOnlyClause(m[2]))) continue;
+    specs.push(m[3]);
+  }
+  if (!runtimeOnly) {
+    DYNAMIC_IMPORT_RE.lastIndex = 0;
+    while ((m = DYNAMIC_IMPORT_RE.exec(content)) !== null) specs.push(m[1]);
+  }
+  REQUIRE_RE.lastIndex = 0;
+  while ((m = REQUIRE_RE.exec(content)) !== null) specs.push(m[1]);
+  return specs;
+}
 
-    for (const ext of extensions) {
-      if (allFiles.includes(basePath + ext)) return basePath + ext;
-    }
+const RESOLVE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".css", ".html"];
+const TS_FOR_JS: Record<string, string[]> = {
+  ".js": [".ts", ".tsx"],
+  ".jsx": [".tsx"],
+  ".mjs": [".mts"],
+  ".cjs": [".cts"],
+};
 
-    for (const ext of extensions) {
-      const indexPath = basePath + "/index" + ext;
-      if (allFiles.includes(indexPath)) return indexPath;
+/** Finds the real file a resolved import path points at, trying extensions and index files. */
+function resolveToActualFile(importPath: string, files: Set<string>): string | null {
+  for (const base of [importPath, `src/${importPath}`]) {
+    if (files.has(base)) return base;
+    for (const ext of RESOLVE_EXTENSIONS) if (files.has(base + ext)) return base + ext;
+    for (const ext of RESOLVE_EXTENSIONS) if (files.has(`${base}/index${ext}`)) return `${base}/index${ext}`;
+    // TypeScript ESM projects import "./x.js" for a file named x.ts.
+    const dot = base.lastIndexOf(".");
+    if (dot > base.lastIndexOf("/")) {
+      const stem = base.slice(0, dot);
+      for (const ext of TS_FOR_JS[base.slice(dot)] ?? []) if (files.has(stem + ext)) return stem + ext;
     }
   }
-
   return null;
+}
+
+// ─── Workspace packages (monorepos) ───────────────────────────────────────────
+
+interface WorkspacePackage {
+  dir: string;
+  entries: string[];
+}
+
+function readWorkspacePackages(fileContents: { path: string; content: string }[]): Map<string, WorkspacePackage> {
+  const packages = new Map<string, WorkspacePackage>();
+  for (const file of fileContents) {
+    if (!/(^|\/)package\.json$/.test(file.path)) continue;
+    try {
+      const json = parseJsonc(file.content) as Record<string, unknown>;
+      if (typeof json.name !== "string") continue;
+      const dir = dirname(file.path);
+      const entries: string[] = [];
+      for (const key of ["source", "module", "main", "types"]) {
+        const value = json[key];
+        if (typeof value === "string") entries.push(joinPath(dir, value));
+      }
+      entries.push(joinPath(dir, "src/index"), joinPath(dir, "index"));
+      packages.set(json.name, { dir, entries });
+    } catch {
+      // Malformed package.json: ignore
+    }
+  }
+  return packages;
+}
+
+function resolveWorkspaceImport(spec: string, packages: Map<string, WorkspacePackage>): string[] {
+  if (packages.size === 0) return [];
+  const parts = spec.split("/");
+  const nameLength = spec.startsWith("@") ? 2 : 1;
+  const pkg = packages.get(parts.slice(0, nameLength).join("/"));
+  if (!pkg) return [];
+  const subpath = parts.slice(nameLength).join("/");
+  if (!subpath) return pkg.entries;
+  return [joinPath(pkg.dir, subpath), joinPath(pkg.dir, "src", subpath)];
+}
+
+/** Folders containing a Docusaurus config; "@site/x" resolves from the nearest one. */
+function docusaurusRoots(allFiles: Iterable<string>): string[] {
+  const roots: string[] = [];
+  for (const f of allFiles) {
+    if (/(^|\/)docusaurus\.config\.[cm]?[jt]s$/.test(f)) roots.push(dirname(f));
+  }
+  return roots.sort((a, b) => b.length - a.length);
+}
+
+/** Candidate repo paths for one import, most likely first. */
+function jsImportCandidates(
+  spec: string,
+  fromFile: string,
+  aliases: AliasResolver,
+  packages: Map<string, WorkspacePackage>,
+  siteRoots: string[],
+): string[] {
+  const clean = spec.split("?")[0];
+  if (clean.startsWith(".")) return [joinPath(dirname(fromFile), clean)];
+  if (clean.startsWith("/")) return [joinPath(clean)];
+  if (clean.startsWith("@site/")) {
+    const root = siteRoots.find((r) => r === "" || fromFile.startsWith(r + "/")) ?? "";
+    return [joinPath(root, clean.slice("@site/".length))];
+  }
+  return [
+    ...aliases(clean, fromFile),
+    ...resolveWorkspaceImport(clean, packages),
+    // Bare package names ("react") can't be local files; paths might be (baseUrl).
+    ...(clean.includes("/") && !clean.startsWith("@") ? [clean] : []),
+  ];
 }
 
 export function injectNextJsHeuristics(graph: DependencyGraph, allFiles: string[]): DependencyGraph {
@@ -154,32 +231,64 @@ export function injectNextJsHeuristics(graph: DependencyGraph, allFiles: string[
   return enhancedGraph;
 }
 
+export interface BuildGraphOptions {
+  /**
+   * Only imports that execute when a module is loaded: no type-only imports,
+   * no dynamic import(), no Python imports inside functions or
+   * `if TYPE_CHECKING:`. Use this graph to find real import cycles.
+   */
+  runtimeOnly?: boolean;
+}
+
+/**
+ * Builds file → imported files for every JS/TS, HTML and Python file in
+ * `fileContents`. `allFiles` lists every path in the repo, so imports of files
+ * whose contents weren't read still resolve.
+ */
 export function buildDependencyGraph(
   fileContents: { path: string; content: string }[],
-  allFiles: string[]
+  allFiles: string[],
+  options: BuildGraphOptions = {},
 ): DependencyGraph {
+  const runtimeOnly = options.runtimeOnly ?? false;
   const graph: DependencyGraph = {};
+  const fileSet = new Set(allFiles);
+  for (const f of fileContents) fileSet.add(f.path);
 
-  const tsConfigFile = fileContents.find(f => f.path === "tsconfig.json");
-  const aliases = tsConfigFile ? extractAliasesFromTsConfig(tsConfigFile.content) : {};
+  const aliases = buildAliasResolver(fileContents);
+  const packages = readWorkspacePackages(fileContents);
+  const siteRoots = docusaurusRoots(fileSet);
 
   for (const file of fileContents) {
-    let imports: string[] = [];
+    // Config files are read for alias/package data only; they are not graph nodes.
+    if (/\.json$/i.test(file.path)) continue;
 
-    if (file.path.endsWith(".html") || file.path.endsWith(".htm")) {
-      imports = extractHtmlDependencies(file.content);
+    let resolved: string[];
+
+    if (file.path.endsWith(".py")) {
+      resolved = resolvePythonImports(extractPythonImports(file.content, runtimeOnly), file.path, fileSet);
+    } else if (file.path.endsWith(".html") || file.path.endsWith(".htm")) {
+      resolved = extractHtmlDependencies(file.content)
+        .map((dep) => resolveToActualFile(joinPath(dep.startsWith("/") ? "" : dirname(file.path), dep), fileSet))
+        .filter((p): p is string => p !== null);
     } else {
-      imports = extractImports(file.content, file.path, aliases);
+      resolved = [];
+      for (const spec of extractJsSpecifiers(file.content, runtimeOnly)) {
+        for (const candidate of jsImportCandidates(spec, file.path, aliases, packages, siteRoots)) {
+          const hit = resolveToActualFile(candidate, fileSet);
+          if (hit) {
+            resolved.push(hit);
+            break;
+          }
+        }
+      }
     }
 
-    const resolved = imports
-      .map((imp) => resolveToActualFile(imp, allFiles))
-      .filter((imp): imp is string => imp !== null);
-
-    graph[file.path] = [...new Set(resolved)];
+    graph[file.path] = [...new Set(resolved)].filter((p) => p !== file.path);
   }
 
-  return injectNextJsHeuristics(graph, allFiles);
+  // The Next.js page → layout links are conventions, not imports that run.
+  return runtimeOnly ? graph : injectNextJsHeuristics(graph, allFiles);
 }
 
 export function computeFanIn(graph: DependencyGraph): Record<string, number> {

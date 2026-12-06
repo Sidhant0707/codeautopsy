@@ -95,3 +95,29 @@ export async function fetchFileContent(
 
   return Buffer.from(data.content, "base64").toString("utf-8");
 }
+/**
+ * Returns the commit SHA that `ref` (usually the default branch) points to,
+ * or null if GitHub can't be asked. Used as the cache key so a new commit
+ * always produces a fresh analysis.
+ */
+export async function fetchLatestCommitSha(
+  owner: string,
+  repo: string,
+  ref: string,
+  token?: string,
+): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(ref)}`,
+      {
+        headers: { ...getHeaders(token), Accept: "application/vnd.github.sha" },
+        cache: "no-store",
+      },
+    );
+    if (!res.ok) return null;
+    const sha = (await res.text()).trim();
+    return /^[0-9a-f]{40}$/i.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}

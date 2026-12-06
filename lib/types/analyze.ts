@@ -29,6 +29,22 @@ export interface RepoData {
   language: string;
   totalFiles: number;
   entryPoints: string[];
+  /** Every file loaded directly by a framework/tool (pages, routes, scripts, tests). */
+  allEntryPoints?: string[];
+  commitSha?: string;
+  defaultBranch?: string;
+  /** Groups of files that import each other in a loop. */
+  importCycles?: string[][];
+  /** path → comma-separated top-level names (functions, classes, exports). */
+  symbolIndex?: Record<string, string>;
+  branch?: string;
+  /** How much of the repo the analysis could read. */
+  analysisCoverage?: {
+    source: "tarball" | "api" | "upload";
+    filesInRepo: number;
+    sourceFilesRead: number;
+    truncated: boolean;
+  };
   mermaidDiagram: string;
   analysis: Analysis;
   dependencyGraph?: Record<string, string[]>;

@@ -67,7 +67,11 @@ CRITICAL ARCHITECTURE METRICS:
 - Health Grade: ${healthMetrics.grade} (Score: ${healthMetrics.score}/100)
 - System Status: ${healthMetrics.status}
 
-Because this codebase has a grade of ${healthMetrics.grade}, you MUST include a specific, actionable 3-step refactoring plan designed to fix the architectural bottlenecks and raise the score to an A. Do not give generic advice. Be specific to the provided files.
+${
+    healthMetrics.grade === "N/A"
+      ? "The import graph could not be mapped for this codebase, so there is no grade. In refactor_plan, give 3 specific improvements based only on the file contents shown. Do not invent a grade or score: copy the grade and score above."
+      : `Because this codebase has a grade of ${healthMetrics.grade}, you MUST include a specific, actionable 3-step refactoring plan designed to fix the architectural bottlenecks and raise the score to an A. Do not give generic advice. Be specific to the provided files.`
+  }
 
 FILE CONTENTS:
 ${fileContentText}

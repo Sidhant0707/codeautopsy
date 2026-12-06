@@ -741,8 +741,13 @@ function StabilityTab({ data }: { data: RepoData }) {
 
 function DeadCodeTab({ data }: { data: RepoData }) {
   const result = useMemo(
-    () => computeDeadCode(data.dependencyGraph ?? {}, data.entryPoints),
-    [data.dependencyGraph, data.entryPoints],
+    () =>
+      computeDeadCode(
+        data.dependencyGraph ?? {},
+        // Older cached analyses only have the 5 headline entry points.
+        data.allEntryPoints?.length ? data.allEntryPoints : data.entryPoints,
+      ),
+    [data.dependencyGraph, data.allEntryPoints, data.entryPoints],
   );
   const dirs = useMemo(
     () => Object.entries(result.unreachableByDirectory),
@@ -766,9 +771,16 @@ function DeadCodeTab({ data }: { data: RepoData }) {
   }
 
   const deadPct = 100 - Math.round(result.reachabilityScore);
+  const partialScan = data.analysisCoverage?.truncated === true;
 
   return (
     <div className="space-y-4">
+      {partialScan && (
+        <p className="text-[11px] font-mono text-amber-400/90 border border-amber-500/20 bg-amber-500/[0.05] rounded-lg px-3 py-2">
+          Partial scan: only {data.analysisCoverage?.sourceFilesRead} source files were read, so
+          some files below may be used by files that weren&apos;t read.
+        </p>
+      )}
       <div className="grid grid-cols-3 gap-2">
         <StatCard
           label="Reachable"

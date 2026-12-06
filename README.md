@@ -46,14 +46,14 @@ Most "AI code analysis" tools dump a repository into an LLM and hope for the bes
 CodeAutopsy runs four deterministic layers before any AI call is made:
 
 **Layer 1 — Repository Parser**
-Fetches the full file tree in a single GitHub Git Trees API call. Filters noise intelligently — ignores `node_modules`, `dist`, lock files, binaries. Detects entry points via manifest parsing.
+Downloads the whole repository at its latest commit in a single request (GitHub's tarball endpoint), falling back to per-file fetches if that fails. Filters noise intelligently — ignores `node_modules`, `dist`, lock files, binaries. Detects entry points from framework conventions (Next.js, Remix, SvelteKit, Python apps) and `package.json`.
 
 **Layer 2 — Static Analysis Engine**
-This is where the real work happens. Regex parsing extracts import/require statements across the codebase. A dependency adjacency list is constructed with local path resolution. Fan-in scores are computed to identify core utility modules. Files are ranked by architectural significance using Fan-in + Depth + Role weighting.
+This is where the real work happens. Regex parsing extracts static imports, dynamic `import()`, `require()` and Python imports across the codebase. Imports are resolved with `tsconfig`/`jsconfig` path aliases (including `extends` and per-package configs in monorepos) and workspace package names. Fan-in scores are computed to identify core utility modules. Files are ranked by architectural significance using Fan-in + Depth + Role weighting.
 
 The graph analysis uses:
 
-- **Tarjan's algorithm** — articulation point detection
+- **Tarjan's algorithm** — articulation point detection and import-cycle detection
 - **Brandes' algorithm** — betweenness centrality scoring
 - **PageRank** — architectural hub identification
 - **Force-directed layout** — interactive dependency visualization
@@ -64,7 +64,7 @@ No AI is involved in this layer. The structural risks are real because the math 
 Only the top-ranked files reach the LLM — preventing "lost in the middle" degradation. Output is forced into a strict typed JSON schema for consistent rendering. PR diffs are pre-scanned locally for hardcoded secrets before anything reaches the AI. If secrets are found, risk assessments are physically overridden to HIGH RISK regardless of what the LLM returns.
 
 **Layer 4 — Infrastructure**
-Supabase PostgreSQL caching keyed by `repo_url + commit_sha + analysis_version`. Upstash Redis rate limiting (3 analyses/day free, 10 authenticated). `@supabase/ssr` for stateless auth and private repo token injection.
+Supabase PostgreSQL caching keyed by `repo_url + commit_sha + analysis_version`. Upstash Redis rate limiting (3 analyses/day without signing in, 5 signed in, 100 on Specialist). `@supabase/ssr` for stateless auth and private repo token injection.
 
 ---
 
