@@ -510,4 +510,140 @@ function stripTypes(code, file) {
   }
 }
 
-module.exports = { transformCode, shouldInstrument, relPath, stripTypes, MARK };
+/**
+ * The code in a source file, for scanning it with regular expressions: comments
+ * and the insides of strings, template literals and regex literals become spaces
+ * (newlines are kept, so positions and line numbers stay the same).
+ * Kept as code: the ${…} parts of template literals, and a string right after
+ * `env[` (process.env["NAME"]). Quotes don't run past the end of a line, so an
+ * apostrophe in JSX text only blanks the rest of that line.
+ * For .vue / .svelte / .astro files only <script> blocks (and Astro's front
+ * matter) count as code.
+ */
+function codeOnly(text, file) {
+  const n = text.length;
+  const out = text.split("");
+  const blank = (from, to) => {
+    for (let k = from; k < to && k < n; k++) if (out[k] !== "\n") out[k] = " ";
+  };
+  if (/\.(vue|svelte|astro)$/i.test(String(file || ""))) {
+    // Blank everything outside <script> blocks first, then treat the rest as JS.
+    const keep = [];
+    const re = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
+    let m;
+    while ((m = re.exec(text))) keep.push([m.index + m[0].indexOf(">") + 1, m.index + m[0].length - "</script>".length]);
+    if (/\.astro$/i.test(file)) {
+      const fm = /^\s*---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+      if (fm) keep.push([fm.index + fm[0].indexOf("\n") + 1, fm.index + fm[0].lastIndexOf("---")]);
+    }
+    keep.sort((a, b) => a[0] - b[0]);
+    let at = 0;
+    for (const [a, b] of keep) {
+      blank(at, a);
+      at = Math.max(at, b);
+    }
+    blank(at, n);
+    text = out.join("");
+  }
+
+  const REGEX_BEFORE = "(,=:[!&|?{};+-*%~^";
+  const stack = []; // brace depth where each open ${ started
+  let depth = 0;
+  let prev = "";
+  let i = 0;
+
+  // Scans template text from j; returns the index to continue from.
+  function template(j) {
+    const start = j;
+    while (j < n) {
+      const ch = text[j];
+      if (ch === "\\") {
+        j += 2;
+        continue;
+      }
+      if (ch === "`") {
+        blank(start, j);
+        return j + 1;
+      }
+      if (ch === "$" && text[j + 1] === "{") {
+        blank(start, j);
+        stack.push(depth);
+        return j + 2;
+      }
+      j++;
+    }
+    blank(start, n);
+    return n;
+  }
+
+  while (i < n) {
+    const c = text[i];
+    const d = text[i + 1];
+    if (c === "/" && d === "/") {
+      let j = text.indexOf("\n", i);
+      if (j === -1) j = n;
+      blank(i, j);
+      i = j;
+      continue;
+    }
+    if (c === "/" && d === "*") {
+      let j = text.indexOf("*/", i + 2);
+      j = j === -1 ? n : j + 2;
+      blank(i, j);
+      i = j;
+      continue;
+    }
+    // A ' right after a letter is an apostrophe in JSX text (Don't), not a string.
+    if (c === "'" && i > 0 && /[A-Za-z0-9]/.test(text[i - 1])) {
+      i++;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      let j = i + 1;
+      while (j < n && text[j] !== c && text[j] !== "\n") j += text[j] === "\\" ? 2 : 1;
+      if (!/env\s*\[\s*$/.test(text.slice(Math.max(0, i - 24), i))) blank(i + 1, j);
+      i = j < n && text[j] === c ? j + 1 : j;
+      prev = c;
+      continue;
+    }
+    if (c === "`") {
+      i = template(i + 1);
+      prev = "`";
+      continue;
+    }
+    if (c === "/" && (prev === "" || REGEX_BEFORE.includes(prev))) {
+      let j = i + 1;
+      let inClass = false;
+      while (j < n && text[j] !== "\n") {
+        const ch = text[j];
+        if (ch === "\\") {
+          j += 2;
+          continue;
+        }
+        if (ch === "[") inClass = true;
+        else if (ch === "]") inClass = false;
+        else if (ch === "/" && !inClass) break;
+        j++;
+      }
+      blank(i + 1, j);
+      i = j + 1;
+      prev = "/";
+      continue;
+    }
+    if (c === "{") depth++;
+    else if (c === "}") {
+      if (stack.length && stack[stack.length - 1] === depth) {
+        stack.pop();
+        i = template(i + 1);
+        prev = "`";
+        continue;
+      }
+      depth--;
+    }
+    if (c !== " " && c !== "\t" && c !== "\n" && c !== "\r") prev = c;
+    i++;
+  }
+  return out.join("");
+}
+
+module.exports = { transformCode, shouldInstrument, relPath, stripTypes, codeOnly, MARK };
