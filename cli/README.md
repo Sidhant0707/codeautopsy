@@ -52,6 +52,16 @@ Health Score
 
 ---
 
+## ⏱ Limits
+
+Without an API key you can run **3 analyses a day** from one IP address, the same allowance as signed-out visitors on the website. If you have an API key, set it and the limit becomes **30 analyses an hour**:
+
+```bash
+export CODEAUTOPSY_API_KEY=cak_your_key_here
+```
+
+---
+
 ## ✨ Features
 
 | Feature                   | Description                                                                   |

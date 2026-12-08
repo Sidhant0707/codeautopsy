@@ -44,10 +44,21 @@ export function liveSettings() {
     maxSessionMsPro: num(process.env.LIVE_MAX_SESSION_MS_PRO, 30 * 60_000),
     runsPerDayFree: count(process.env.LIVE_RUNS_PER_DAY_FREE, 1),
     runsPerDayPro: count(process.env.LIVE_RUNS_PER_DAY_PRO, 10),
+    /**
+     * Free runs per UTC day across all free accounts together. Bounds sandbox
+     * spend when lots of new people arrive at once; Specialist and admin runs
+     * don't count. 0 turns free runs off.
+     */
+    runsPerDayFreeTotal: count(process.env.LIVE_RUNS_PER_DAY_FREE_TOTAL, 100),
   };
 }
 
 export type LiveSettings = ReturnType<typeof liveSettings>;
+
+/** Runs a day for one free account: 0 when free runs are switched off site-wide. */
+export function freeRunsPerDay(s: LiveSettings): number {
+  return s.runsPerDayFreeTotal === 0 ? 0 : s.runsPerDayFree;
+}
 
 export type LivePlan = "guest" | "free" | "pro" | "admin";
 
@@ -61,10 +72,12 @@ export interface LiveAllowance {
   maxSessionMinutes: number;
   /** When today's count resets (UTC midnight, the day the quota uses). */
   resetsAt: string;
+  /** Today's free runs are used up across the whole site (free plan and signed-out visitors only). */
+  freePoolEmpty: boolean;
 }
 
 export function allowanceFor(
-  who: { signedIn: boolean; isPro: boolean; isAdmin: boolean; used: number },
+  who: { signedIn: boolean; isPro: boolean; isAdmin: boolean; used: number; freeRunsUsedSitewide?: number },
   s: LiveSettings,
   now: Date = new Date(),
 ): LiveAllowance {
@@ -72,15 +85,18 @@ export function allowanceFor(
   const minutes = (ms: number) => Math.round(ms / 60_000);
   const left = (perDay: number) => Math.max(0, perDay - Math.max(0, who.used));
   if (who.signedIn && who.isAdmin) {
-    return { plan: "admin", runsPerDay: null, runsLeft: null, maxSessionMinutes: minutes(s.maxSessionMsPro), resetsAt };
+    return { plan: "admin", runsPerDay: null, runsLeft: null, maxSessionMinutes: minutes(s.maxSessionMsPro), resetsAt, freePoolEmpty: false };
   }
   if (who.signedIn && who.isPro) {
-    return { plan: "pro", runsPerDay: s.runsPerDayPro, runsLeft: left(s.runsPerDayPro), maxSessionMinutes: minutes(s.maxSessionMsPro), resetsAt };
+    return { plan: "pro", runsPerDay: s.runsPerDayPro, runsLeft: left(s.runsPerDayPro), maxSessionMinutes: minutes(s.maxSessionMsPro), resetsAt, freePoolEmpty: false };
   }
+  const perDay = freeRunsPerDay(s);
+  const freePoolEmpty = perDay > 0 && (who.freeRunsUsedSitewide ?? 0) >= s.runsPerDayFreeTotal;
   if (who.signedIn) {
-    return { plan: "free", runsPerDay: s.runsPerDayFree, runsLeft: left(s.runsPerDayFree), maxSessionMinutes: minutes(s.maxSessionMsFree), resetsAt };
+    const runsLeft = freePoolEmpty ? 0 : left(perDay);
+    return { plan: "free", runsPerDay: perDay, runsLeft, maxSessionMinutes: minutes(s.maxSessionMsFree), resetsAt, freePoolEmpty };
   }
-  return { plan: "guest", runsPerDay: s.runsPerDayFree, runsLeft: null, maxSessionMinutes: minutes(s.maxSessionMsFree), resetsAt };
+  return { plan: "guest", runsPerDay: perDay, runsLeft: null, maxSessionMinutes: minutes(s.maxSessionMsFree), resetsAt, freePoolEmpty };
 }
 
 export function disabledMessage(provider: LiveProviderName): string | null {

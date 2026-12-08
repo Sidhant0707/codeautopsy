@@ -10,10 +10,6 @@ export function generateApiKey(): { raw: string; hash: string } {
 export async function validateApiKey(raw: string) {
   const hash = createHash("sha256").update(raw).digest("hex");
 
-    console.log("\n[DEBUG] Node.js hash :", hash);
-  console.log("[DEBUG] Expected hash :", "eb310c5fa36b268b1f070502a90d0b2b6ca09fb969596c8f2efe9325c246810b");
-  console.log("[DEBUG] Match         :", hash === "eb310c5fa36b268b1f070502a90d0b2b6ca09fb969596c8f2efe9325c246810b");
-
   const url        = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_KEY;
 
@@ -34,12 +30,11 @@ export async function validateApiKey(raw: string) {
     .single();
 
   if (error) {
-    // PGRST116 = no rows found — normal for an invalid key, not a crash
-    if (error.code !== "PGRST116") {
-      console.error("\n[api-keys] Supabase query error:", error.code, error.message);
-      console.error("[api-keys] Hash queried:", hash, "\n");
-    }
-    return null;
+    // PGRST116 = no rows found: the key is unknown or revoked.
+    if (error.code === "PGRST116") return null;
+    // Anything else means keys couldn't be checked right now. Throwing lets the
+    // caller answer 503 instead of telling a key holder their key is invalid.
+    throw new Error(`[api-keys] Supabase query error: ${error.code || "unknown"} ${error.message}`);
   }
 
   if (data) {

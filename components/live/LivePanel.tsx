@@ -57,6 +57,11 @@ function plural(n: number, one: string, many: string) {
 /** The intro's line about what the visitor can run, from the server's own limits. */
 function allowanceText(c: LiveConfig, now: number): string {
   const y = c.you;
+  // The site-wide budget for free runs is spent; signed-out Specialist users still see this, hence the note.
+  if (y.freePoolEmpty && (y.plan === "guest" || y.plan === "free")) {
+    const proNote = c.plans.pro.runsPerDay > 0 ? " Specialist runs aren't affected." : "";
+    return `Today's free runs are all used up. They reset in ${timeUntil(y.resetsAt, now)}, and the recorded demo still works.${proNote}`;
+  }
   if (y.plan === "guest") {
     const f = c.plans.free;
     return f.runsPerDay > 0

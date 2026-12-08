@@ -20,22 +20,11 @@ const ROLE_BADGES = {
   core:   chalk.bgMagenta.white("  CORE  "),
 };
 
-/*
-function getApiKey() {
-  const key = process.env.CODEAUTOPSY_API_KEY;
-  if (!key) {
-    console.error(
-      chalk.red.bold("\n  ✖ Missing API key.\n") +
-      chalk.dim("  Set it with: ") +
-      chalk.cyan("export CODEAUTOPSY_API_KEY=your_key_here") +
-      chalk.dim("\n  Get a key at: ") +
-      chalk.cyan("https://codeautopsy.dev/dashboard\n"),
-    );
-    process.exit(1);
-  }
-  return key;
+// Optional: a key gets the higher per-key limit; without one the API applies its per-IP daily allowance.
+function apiKey() {
+  const key = process.env.CODEAUTOPSY_API_KEY?.trim();
+  return key || undefined;
 }
-*/
 
 function printHeader() {
   console.log(
@@ -87,15 +76,26 @@ function printFooter(analyzedAt) {
   );
 }
 
+// "5h 12m", "12m", "40s": how long until the API allows another analysis.
+function formatWait(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s < 60) return `${s}s`;
+  const minutes = Math.ceil(s / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
 function handleApiError(status, body) {
   const message = body?.error ?? body?.message ?? "An unknown error occurred.";
 
   const STATUS_MESSAGES = {
-    401: chalk.red.bold("  ✖ Unauthorized — ") + chalk.white("Invalid or missing Authorization header."),
+    401: chalk.red.bold("  ✖ Unauthorized — ") + chalk.white("CODEAUTOPSY_API_KEY isn't a valid key format."),
     403: chalk.red.bold("  ✖ Forbidden — ")    + chalk.white(message),
     422: chalk.red.bold("  ✖ Unprocessable — ") + chalk.white(message),
     429: chalk.yellow.bold("  ✖ Rate limited — ") + chalk.white(message) +
-         (body?.retryAfter ? chalk.dim(`\n  Retry after ${body.retryAfter}s.`) : ""),
+         (body?.retryAfter ? chalk.dim(`\n  Try again in ${formatWait(body.retryAfter)}.`) : ""),
     500: chalk.red.bold("  ✖ Server error — ") + chalk.white(message),
     503: chalk.red.bold("  ✖ Service unavailable — ") + chalk.white(message),
   };
@@ -105,7 +105,7 @@ function handleApiError(status, body) {
 }
 
 async function analyzeRepo(repoUrl) {
-  // const apiKey = getApiKey();
+  const key = apiKey();
 
   printHeader();
 
@@ -120,8 +120,8 @@ async function analyzeRepo(repoUrl) {
     response = await fetch(`${API_BASE}/api/v1/analyze`, {
       method: "POST",
       headers: {
-        // "Authorization":  `Bearer ${apiKey}`,
-        "Content-Type":   "application/json",
+        "Content-Type": "application/json",
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
       },
       body: JSON.stringify({ repoUrl }),
     });

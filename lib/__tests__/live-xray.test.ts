@@ -1,9 +1,9 @@
 // lib/__tests__/live-xray.test.ts
 import { buildInteractions, displayName, interactionLabel, playbackSteps, shortPath, shortRoute } from "../live/trace";
 import { layoutScene } from "../live/layout";
-import { consumeRun, refundRun } from "../live/quota";
+import { consumeFreeRun, consumeRun, getFreeRunsUsed, getRunsUsed, refundFreeRun, refundRun } from "../live/quota";
 import { callPath, codeFocus, filesTouched, firstStepIn, parseSrc, pickerLabels, timeUntil } from "../live/inspect";
-import { allowanceFor, liveSettings } from "../live/config";
+import { allowanceFor, freeRunsPerDay, liveSettings } from "../live/config";
 import type { LiveInteraction, LiveRawEvent, LiveSpan } from "../live/types";
 
 const TR = "a".repeat(32);
@@ -210,6 +210,52 @@ describe("daily runs", () => {
       await refundRun(user);
       expect(await consumeRun(user, 2)).toMatchObject({ ok: true, used: 2 });
       expect(await consumeRun(user, 2)).toMatchObject({ ok: false, used: 3 });
+      // A refused attempt isn't kept, so a later refund frees a real run.
+      expect(await getRunsUsed(user)).toBe(2);
+      await refundRun(user);
+      expect(await consumeRun(user, 2)).toMatchObject({ ok: true, used: 2 });
+    } finally {
+      if (saved !== undefined) process.env.UPSTASH_REDIS_REST_URL = saved;
+    }
+  });
+
+  it("gives a run back to the day it was counted on", async () => {
+    const saved = process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    try {
+      const user = `test-day-${Date.now()}`;
+      const run = await consumeRun(user, 1);
+      expect(run).toMatchObject({ ok: true, used: 1, day: new Date().toISOString().slice(0, 10) });
+      // A refund for another day leaves today's count alone.
+      await refundRun(user, "2000-01-01");
+      expect(await getRunsUsed(user)).toBe(1);
+      await refundRun(user, run.day);
+      expect(await getRunsUsed(user)).toBe(0);
+    } finally {
+      if (saved !== undefined) process.env.UPSTASH_REDIS_REST_URL = saved;
+    }
+  });
+
+  it("shares one budget of free runs across the site and gives runs back", async () => {
+    const saved = process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    try {
+      while ((await getFreeRunsUsed()) > 0) await refundFreeRun();
+      expect(await consumeFreeRun(2)).toMatchObject({ ok: true, used: 1 });
+      expect(await consumeFreeRun(2)).toMatchObject({ ok: true, used: 2 });
+      expect(await consumeFreeRun(2)).toMatchObject({ ok: false, used: 3, limit: 2 });
+      expect(await getFreeRunsUsed()).toBe(2);
+      await refundFreeRun();
+      expect(await getFreeRunsUsed()).toBe(1);
+      const run = await consumeFreeRun(2);
+      expect(run).toMatchObject({ ok: true, used: 2 });
+      await refundFreeRun("2000-01-01");
+      expect(await getFreeRunsUsed()).toBe(2);
+      await refundFreeRun(run.day);
+      expect(await getFreeRunsUsed()).toBe(1);
+      await refundFreeRun();
+      await refundFreeRun();
+      expect(await getFreeRunsUsed()).toBe(0);
     } finally {
       if (saved !== undefined) process.env.UPSTASH_REDIS_REST_URL = saved;
     }
@@ -276,31 +322,58 @@ describe("inspector helpers", () => {
 
 describe("run allowance", () => {
   const saved = { ...process.env };
+  const LIVE_ENV = ["LIVE_RUNS_PER_DAY_FREE", "LIVE_RUNS_PER_DAY_PRO", "LIVE_RUNS_PER_DAY_FREE_TOTAL", "LIVE_MAX_SESSION_MS_FREE", "LIVE_MAX_SESSION_MS_PRO"];
   const settings = () => liveSettings();
   const now = new Date("2026-12-06T18:30:00Z");
 
   it("uses the chosen defaults and accepts 0 to make running Pro-only", () => {
-    for (const k of ["LIVE_RUNS_PER_DAY_FREE", "LIVE_RUNS_PER_DAY_PRO", "LIVE_MAX_SESSION_MS_FREE", "LIVE_MAX_SESSION_MS_PRO"]) delete process.env[k];
+    for (const k of LIVE_ENV) delete process.env[k];
     try {
-      expect(settings()).toMatchObject({ runsPerDayFree: 1, runsPerDayPro: 10, maxSessionMsFree: 600000, maxSessionMsPro: 1800000 });
+      expect(settings()).toMatchObject({ runsPerDayFree: 1, runsPerDayPro: 10, runsPerDayFreeTotal: 100, maxSessionMsFree: 600000, maxSessionMsPro: 1800000 });
+      expect(freeRunsPerDay(settings())).toBe(1);
       process.env.LIVE_RUNS_PER_DAY_FREE = "0";
       process.env.LIVE_RUNS_PER_DAY_PRO = "nonsense";
       expect(settings()).toMatchObject({ runsPerDayFree: 0, runsPerDayPro: 10 });
+      process.env.LIVE_RUNS_PER_DAY_FREE = "1";
+      process.env.LIVE_RUNS_PER_DAY_FREE_TOTAL = "0";
+      expect(settings()).toMatchObject({ runsPerDayFree: 1, runsPerDayFreeTotal: 0 });
+      expect(freeRunsPerDay(settings())).toBe(0);
     } finally {
       process.env = { ...saved };
     }
   });
 
   it("works out what each visitor can run", () => {
-    for (const k of ["LIVE_RUNS_PER_DAY_FREE", "LIVE_RUNS_PER_DAY_PRO", "LIVE_MAX_SESSION_MS_FREE", "LIVE_MAX_SESSION_MS_PRO"]) delete process.env[k];
+    for (const k of LIVE_ENV) delete process.env[k];
     try {
       const s = settings();
       const resetsAt = "2026-12-07T00:00:00.000Z";
-      expect(allowanceFor({ signedIn: false, isPro: false, isAdmin: false, used: 0 }, s, now)).toEqual({ plan: "guest", runsPerDay: 1, runsLeft: null, maxSessionMinutes: 10, resetsAt });
-      expect(allowanceFor({ signedIn: true, isPro: false, isAdmin: false, used: 0 }, s, now)).toEqual({ plan: "free", runsPerDay: 1, runsLeft: 1, maxSessionMinutes: 10, resetsAt });
+      expect(allowanceFor({ signedIn: false, isPro: false, isAdmin: false, used: 0 }, s, now)).toEqual({ plan: "guest", runsPerDay: 1, runsLeft: null, maxSessionMinutes: 10, resetsAt, freePoolEmpty: false });
+      expect(allowanceFor({ signedIn: true, isPro: false, isAdmin: false, used: 0 }, s, now)).toEqual({ plan: "free", runsPerDay: 1, runsLeft: 1, maxSessionMinutes: 10, resetsAt, freePoolEmpty: false });
       expect(allowanceFor({ signedIn: true, isPro: false, isAdmin: false, used: 3 }, s, now).runsLeft).toBe(0);
-      expect(allowanceFor({ signedIn: true, isPro: true, isAdmin: false, used: 2 }, s, now)).toEqual({ plan: "pro", runsPerDay: 10, runsLeft: 8, maxSessionMinutes: 30, resetsAt });
-      expect(allowanceFor({ signedIn: true, isPro: true, isAdmin: true, used: 50 }, s, now)).toEqual({ plan: "admin", runsPerDay: null, runsLeft: null, maxSessionMinutes: 30, resetsAt });
+      expect(allowanceFor({ signedIn: true, isPro: true, isAdmin: false, used: 2 }, s, now)).toEqual({ plan: "pro", runsPerDay: 10, runsLeft: 8, maxSessionMinutes: 30, resetsAt, freePoolEmpty: false });
+      expect(allowanceFor({ signedIn: true, isPro: true, isAdmin: true, used: 50 }, s, now)).toEqual({ plan: "admin", runsPerDay: null, runsLeft: null, maxSessionMinutes: 30, resetsAt, freePoolEmpty: false });
+    } finally {
+      process.env = { ...saved };
+    }
+  });
+
+  it("closes free runs for the day once the site-wide budget is spent", () => {
+    for (const k of LIVE_ENV) delete process.env[k];
+    try {
+      const s = settings();
+      const free = { signedIn: true, isPro: false, isAdmin: false, used: 0 };
+      const guest = { signedIn: false, isPro: false, isAdmin: false, used: 0 };
+      expect(allowanceFor({ ...free, freeRunsUsedSitewide: 99 }, s, now)).toMatchObject({ plan: "free", runsLeft: 1, freePoolEmpty: false });
+      expect(allowanceFor({ ...free, freeRunsUsedSitewide: 100 }, s, now)).toMatchObject({ plan: "free", runsPerDay: 1, runsLeft: 0, freePoolEmpty: true });
+      expect(allowanceFor({ ...guest, freeRunsUsedSitewide: 100 }, s, now)).toMatchObject({ plan: "guest", runsLeft: null, freePoolEmpty: true });
+      // Specialist and admin runs don't come out of the free budget.
+      expect(allowanceFor({ signedIn: true, isPro: true, isAdmin: false, used: 2, freeRunsUsedSitewide: 100 }, s, now)).toMatchObject({ plan: "pro", runsLeft: 8, freePoolEmpty: false });
+      expect(allowanceFor({ signedIn: true, isPro: false, isAdmin: true, used: 0, freeRunsUsedSitewide: 100 }, s, now)).toMatchObject({ plan: "admin", freePoolEmpty: false });
+      // A budget of 0 makes running Specialist-only, rather than "used up for today".
+      process.env.LIVE_RUNS_PER_DAY_FREE_TOTAL = "0";
+      expect(allowanceFor(free, settings(), now)).toMatchObject({ plan: "free", runsPerDay: 0, runsLeft: 0, freePoolEmpty: false });
+      expect(allowanceFor(guest, settings(), now)).toMatchObject({ plan: "guest", runsPerDay: 0, freePoolEmpty: false });
     } finally {
       process.env = { ...saved };
     }

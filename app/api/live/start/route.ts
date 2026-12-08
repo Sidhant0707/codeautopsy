@@ -9,8 +9,18 @@ import { createClient } from "@/lib/supabase-server";
 import { isAdmin } from "@/lib/usage";
 import { githubUserIdOf, resolveRepoAccess } from "@/lib/github/repo-access";
 import { fetchLatestCommitSha } from "@/lib/github";
-import { allowanceFor, disabledMessage, liveSettings } from "@/lib/live/config";
-import { clearActive, consumeRun, getActive, getRunsUsed, refundRun, setActive } from "@/lib/live/quota";
+import { allowanceFor, disabledMessage, freeRunsPerDay, liveSettings } from "@/lib/live/config";
+import {
+  clearActive,
+  consumeFreeRun,
+  consumeRun,
+  getActive,
+  getFreeRunsUsed,
+  getRunsUsed,
+  refundFreeRun,
+  refundRun,
+  setActive,
+} from "@/lib/live/quota";
 import { startSandbox, stopSandbox } from "@/lib/live/providers";
 import type { LiveSession } from "@/lib/live/types";
 
@@ -45,7 +55,8 @@ async function resolveTarballUrl(owner: string, repo: string, sha: string, priva
 export async function GET() {
   const s = liveSettings();
   // The visitor's own allowance, so the intro shows what they can actually run.
-  let who = { signedIn: false, isPro: false, isAdmin: false, used: 0 };
+  const freeRunsUsedSitewide = await getFreeRunsUsed().catch(() => 0);
+  let who = { signedIn: false, isPro: false, isAdmin: false, used: 0, freeRunsUsedSitewide };
   try {
     const supabase = await createClient();
     const {
@@ -54,7 +65,7 @@ export async function GET() {
     if (user) {
       const { data: profile } = await supabase.from("profiles").select("plan_tier").eq("id", user.id).single();
       const used = await getRunsUsed(user.id).catch(() => 0);
-      who = { signedIn: true, isPro: profile?.plan_tier === "pro", isAdmin: isAdmin(user.email), used };
+      who = { signedIn: true, isPro: profile?.plan_tier === "pro", isAdmin: isAdmin(user.email), used, freeRunsUsedSitewide };
     }
   } catch {
     /* treat as signed out */
@@ -66,7 +77,7 @@ export async function GET() {
     message: disabledMessage(s.provider),
     you: allowanceFor(who, s),
     plans: {
-      free: { runsPerDay: s.runsPerDayFree, maxSessionMinutes: minutes(s.maxSessionMsFree) },
+      free: { runsPerDay: freeRunsPerDay(s), maxSessionMinutes: minutes(s.maxSessionMsFree) },
       pro: { runsPerDay: s.runsPerDayPro, maxSessionMinutes: minutes(s.maxSessionMsPro) },
     },
   });
@@ -112,10 +123,16 @@ export async function POST(req: NextRequest) {
   const commitSha = requestedSha || (await fetchLatestCommitSha(owner, repo, "HEAD", access.token));
   if (!commitSha) return json(404, { error: "NOT_FOUND", message: "Couldn't find this repository's latest commit." });
 
-  let counted = false;
+  // The day each run was counted on, so a start that fails for a reason that isn't
+  // the user's gives back exactly what this request took.
+  let userRunDay: string | null = null;
+  let freeRunDay: string | null = null;
+  const giveBack = async () => {
+    if (userRunDay) await refundRun(user.id, userRunDay).catch(() => {});
+    if (freeRunDay) await refundFreeRun(freeRunDay).catch(() => {});
+  };
   if (!admin) {
-    const quota = await consumeRun(user.id, isPro ? settings.runsPerDayPro : settings.runsPerDayFree);
-    counted = quota.ok;
+    const quota = await consumeRun(user.id, isPro ? settings.runsPerDayPro : freeRunsPerDay(settings));
     if (!quota.ok) {
       if (quota.limit === 0) {
         return json(403, { error: "LIVE_PRO_ONLY", message: "Running repositories is part of the Specialist plan." });
@@ -125,6 +142,21 @@ export async function POST(req: NextRequest) {
         error: "LIVE_LIMIT",
         message: `You've used today's Live X-ray ${runs}. It resets at midnight UTC.${isPro ? "" : " The Specialist plan includes more."}`,
       });
+    }
+    userRunDay = quota.day;
+    if (!isPro) {
+      // Free runs also share one site-wide budget per UTC day, so a wave of new
+      // sign-ups can't use up the sandbox credit. Specialist runs don't count.
+      const pool = await consumeFreeRun(settings.runsPerDayFreeTotal);
+      if (!pool.ok) {
+        await giveBack();
+        return json(429, {
+          error: "LIVE_FREE_POOL",
+          message:
+            "Today's free Live X-ray runs are all used up. They reset at midnight UTC, and the recorded demo still works. Specialist runs aren't affected.",
+        });
+      }
+      freeRunDay = pool.day;
     }
   }
 
@@ -139,7 +171,7 @@ export async function POST(req: NextRequest) {
   try {
     tarballUrl = await resolveTarballUrl(owner, repo, commitSha, access.isPrivate ? access.token : undefined);
   } catch (err) {
-    if (counted) await refundRun(user.id).catch(() => {});
+    await giveBack();
     return json(502, { error: "DOWNLOAD_FAILED", message: err instanceof Error ? err.message : "Couldn't get a download link." });
   }
 
@@ -178,8 +210,8 @@ export async function POST(req: NextRequest) {
     return json(200, session);
   } catch (err) {
     console.error("[live] sandbox start failed:", err instanceof Error ? err.message : err);
-    if (counted) await refundRun(user.id).catch(() => {});
-    const note = counted ? " This run wasn't counted." : "";
+    await giveBack();
+    const note = userRunDay ? " This run wasn't counted." : "";
     const message = err instanceof Error ? err.message : String(err);
     // E2B refuses new sandboxes once the plan's concurrent limit is reached.
     if (/ratelimit/i.test(err instanceof Error ? err.name : "") || /concurren|rate.?limit|too many/i.test(message)) {

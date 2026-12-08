@@ -126,13 +126,14 @@ E2B_API_KEY=e2b_...
 # LIVE_E2B_TEMPLATE=codeautopsy-live
 # LIVE_RUNS_PER_DAY_FREE=1           # 0 makes running repos Specialist-only
 # LIVE_RUNS_PER_DAY_PRO=10
+# LIVE_RUNS_PER_DAY_FREE_TOTAL=100   # free runs a day across all free accounts; caps sandbox spend
 # LIVE_MAX_SESSION_MS_FREE=600000    # 10 minutes
 # LIVE_MAX_SESSION_MS_PRO=1800000    # 30 minutes (E2B Hobby sessions end at 1 hour)
 # LIVE_IDLE_TIMEOUT_MS=600000        # stop when the page hasn't checked in for 10 minutes
 # LIVE_PROVIDER=none                 # turn Live X-ray off
 ```
 
-Runs are billed by E2B per second while a sandbox is alive; a sandbox stops when the user presses Stop, leaves the page, goes idle or reaches the session cap. Signed-in users get a daily number of runs and one sandbox at a time; a run that fails to start isn't counted.
+Runs are billed by E2B per second while a sandbox is alive; a sandbox stops when the user presses Stop, leaves the page, goes idle or reaches the session cap. Signed-in users get a daily number of runs and one sandbox at a time, and free runs also share one site-wide budget per day; a run that fails to start isn't counted against either.
 
 **Without E2B (local development only):** `LIVE_PROVIDER=local` runs the sandbox runner as a process on your own machine. It downloads the repository and runs its `npm install` and dev servers there, so only use it with repositories you trust. It is ignored in production builds.
 
