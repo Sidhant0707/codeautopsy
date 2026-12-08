@@ -4,7 +4,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { validateApiKey } from "@/lib/api-keys";
-import { ratelimitApiKey } from "@/lib/ratelimit";
+import { ratelimitApiKey, ratelimitFree } from "@/lib/ratelimit";
+import { clientIp, decideV1Access } from "@/lib/api/v1-access";
 import { parseRepoUrl, GitHubAuthError } from "@/lib/github";
 import { runAstPipeline, PipelineError } from "@/lib/pipeline/ast-pipeline";
 import { firstAcceptedToken, rejectedTokensMessage } from "@/lib/github/token-check";
@@ -39,47 +40,17 @@ async function makeSupabase() {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-
-  /*
-  const apiKey = req.headers.get("Authorization")?.match(/^Bearer\s+(\S+)/)?.[1];
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: "Missing or invalid Authorization header. Expected: Bearer <api_key>" },
-      { status: 401 },
-    );
+  // With an API key: validated, 30 an hour per key. Without one (the public CLI):
+  // the website's signed-out allowance per IP. See lib/api/v1-access.ts.
+  const access = await decideV1Access(req.headers.get("authorization"), clientIp(req.headers), {
+    validateKey: validateApiKey,
+    limitKey: (id) => ratelimitApiKey.limit(id),
+    limitIp: (ip) => ratelimitFree.limit(ip),
+  });
+  if (!access.ok) {
+    return access.rl ? rlJson(access.body, access.status, access.rl) : NextResponse.json(access.body, { status: access.status });
   }
-
-  let keyRecord: Awaited<ReturnType<typeof validateApiKey>>;
-  try {
-    keyRecord = await validateApiKey(apiKey);
-  } catch (err) {
-    console.error("\n[FATAL ERROR] API Key Validation Crashed:", err, "\n");
-    return NextResponse.json(
-      { error: "Key validation service unavailable. Please retry." },
-      { status: 503 },
-    );
-  }
-  if (!keyRecord) {
-    return NextResponse.json({ error: "Invalid or revoked API key." }, { status: 403 });
-  }
-
-  const rl = await ratelimitApiKey.limit(keyRecord.id)
-    .catch(() => ({ success: true, limit: 0, remaining: 0, reset: 0 }));
-
-  if (!rl.success) {
-    return rlJson(
-      {
-        error:      "Rate limit exceeded.",
-        message:    `Quota resets at ${new Date(rl.reset).toISOString()}`,
-        retryAfter: Math.ceil((rl.reset - Date.now()) / 1000),
-      },
-      429,
-      rl,
-    );
-  }
-  */
-
-  const rl: RL = { limit: 100, remaining: 99, reset: 0 };
+  const rl: RL = access.rl;
 
   let body: { repoUrl?: unknown } | null;
   try {
