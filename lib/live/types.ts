@@ -43,7 +43,7 @@ export interface LiveHttpInfo {
 
 /** Raw event as sent by rt.js (browser) or node-preload.cjs (server). */
 export interface LiveRawEvent {
-  k: "interaction" | "start" | "end" | "args" | "resp" | "settle" | "location" | "hello" | "inspect" | "error";
+  k: "interaction" | "start" | "end" | "args" | "resp" | "settle" | "location" | "hello" | "inspect" | "error" | "env";
   tr?: string | null;
   id?: string;
   p?: string | null;
@@ -136,6 +136,40 @@ export interface LiveStatus {
   frontend: { port: number; url: string; kind: string; rel: string } | null;
   apps: Array<{ name: string; kind: string; rel: string; port?: number; command: string; status: string }>;
   notes: string[];
+  /** Missing on runners from before settings existed. */
+  env?: LiveEnvStatus;
+}
+
+/**
+ * Where a setting's value comes from in the sandbox: nowhere ("missing"), the
+ * repo's example file ("example", usually a placeholder), the repo's own .env
+ * file ("repo") or the person running it ("provided"). Values never leave the sandbox.
+ */
+export type LiveEnvSource = "missing" | "example" | "repo" | "provided";
+
+export interface LiveEnvVar {
+  name: string;
+  status: LiveEnvSource;
+  /** Up to three "path/to/file.ts:12" places that read it. */
+  uses: string[];
+  /** Sent to the browser by the framework (NEXT_PUBLIC_, VITE_ …). */
+  public: boolean;
+}
+
+export interface LiveEnvStatus {
+  vars: LiveEnvVar[];
+  /** Dependencies are installed, so the app can be (re)started with new settings. */
+  canRestart: boolean;
+  restarting: boolean;
+  restarts: number;
+}
+
+/** A setting the running app read while it had no value. */
+export interface LiveEnvRead {
+  name: string;
+  file: string;
+  line: number;
+  side: LiveSide;
 }
 
 /** Returned by POST /api/live/start. */

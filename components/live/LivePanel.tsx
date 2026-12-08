@@ -3,7 +3,7 @@
 // "Live X-ray" tab: runs the analysed repository in a sandbox and replays every
 // click through the code in 3D.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, LogIn, Play, Radar, Sparkles, Square, X } from "lucide-react";
 import type { RepoData } from "@/lib/types/analyze";
 import type { LiveAllowance } from "@/lib/live/config";
@@ -11,6 +11,8 @@ import { timeUntil } from "@/lib/live/inspect";
 import { isRecording, loadRecording, resetLive, startLive, stopLive, useLiveStore } from "@/lib/live/store";
 import type { LiveStage } from "@/lib/live/types";
 import LiveWorkspace from "./LiveWorkspace";
+import { EnvBanner, EnvBuildCard, EnvButton, EnvSheet } from "./EnvSettings";
+import { groupEnv } from "@/lib/live/env";
 
 interface PlanLimits {
   runsPerDay: number;
@@ -123,6 +125,15 @@ export default function LivePanel({ data, isPro }: { data: RepoData; isPro: bool
 
   const otherRepoRunning = state.mode === "running" && state.repoKey && state.repoKey !== repoKey;
   const ready = state.status?.stage === "ready";
+  // App settings (environment variables): only for a sandbox that's running.
+  const [envOpen, setEnvOpen] = useState(false);
+  const openEnv = useCallback(() => setEnvOpen(true), []);
+  const closeEnv = useCallback(() => setEnvOpen(false), []);
+  const envNeeded = groupEnv(state.status?.env, state.envReads).needed.length;
+  const envSheet =
+    state.mode === "running" ? (
+      <EnvSheet open={envOpen} onClose={closeEnv} status={state.status?.env} reads={state.envReads} stage={state.status?.stage} />
+    ) : null;
   const actionBtn =
     "flex flex-shrink-0 items-center gap-1.5 rounded-md bg-white/5 px-2 py-1.5 text-xs text-slate-200 ring-1 ring-white/10 transition-colors hover:bg-white/10";
 
@@ -175,24 +186,31 @@ export default function LivePanel({ data, isPro }: { data: RepoData; isPro: bool
         </div>
       );
       actions = (
-        <button type="button" onClick={stopLive} className={actionBtn} aria-label="Stop the sandbox">
-          <Square className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Stop</span>
-        </button>
+        <>
+          {state.status?.env && <EnvButton needed={envNeeded} onOpen={openEnv} />}
+          <button type="button" onClick={stopLive} className={actionBtn} aria-label="Stop the sandbox">
+            <Square className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Stop</span>
+          </button>
+        </>
       );
     }
     return (
-      <LiveWorkspace
-        key={state.mode === "demo" ? `demo:${state.recording?.recordedAt ?? ""}` : `run:${state.session?.sandboxId ?? ""}`}
-        state={state}
-        repo={repo}
-        live={state.mode === "running" && ready}
-        status={status}
-        actions={actions}
-        initialMode={state.mode === "running" ? "use" : "replay"}
-        appPlaceholder={
-          state.mode === "demo" ? <DemoApp /> : <div className="flex h-full items-center justify-center p-6 text-center text-sm text-slate-500">The app is no longer running.</div>
-        }
-      />
+      <>
+        <LiveWorkspace
+          key={state.mode === "demo" ? `demo:${state.recording?.recordedAt ?? ""}` : `run:${state.session?.sandboxId ?? ""}`}
+          state={state}
+          repo={repo}
+          live={state.mode === "running" && ready}
+          status={status}
+          actions={actions}
+          initialMode={state.mode === "running" ? "use" : "replay"}
+          appPlaceholder={
+            state.mode === "demo" ? <DemoApp /> : <div className="flex h-full items-center justify-center p-6 text-center text-sm text-slate-500">The app is no longer running.</div>
+          }
+          banner={state.mode === "running" ? <EnvBanner status={state.status?.env} reads={state.envReads} onOpen={openEnv} /> : null}
+        />
+        {envSheet}
+      </>
     );
   }
 
@@ -202,7 +220,14 @@ export default function LivePanel({ data, isPro }: { data: RepoData; isPro: bool
     const failed = stage === "failed";
     const idx = Math.max(0, STAGES.findIndex((s) => s.id === stage));
     const label = failed ? "Couldn't start" : STAGES[idx]?.label;
+    // A failed sandbox stays up so settings can be added and the app restarted;
+    // closing it stops the sandbox right away instead of leaving it idle.
+    const closeFailed = async () => {
+      await stopLive();
+      resetLive();
+    };
     return (
+      <>
       <div className="absolute inset-0 flex flex-col gap-4 p-3 sm:p-6 lg:p-8">
         <div className="mx-auto flex w-full max-w-3xl flex-shrink-0 flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
@@ -210,7 +235,7 @@ export default function LivePanel({ data, isPro }: { data: RepoData; isPro: bool
               <h2 className="truncate text-base font-semibold text-white sm:text-lg">{failed ? "The app couldn't start" : `Running ${state.repoKey}`}</h2>
               <p className="mt-1 text-xs text-slate-400 sm:text-sm">{state.mode === "starting" ? "Creating a sandbox…" : state.status?.message || "Connecting to the sandbox…"}</p>
             </div>
-            <button type="button" onClick={failed ? resetLive : stopLive} className={actionBtn}>
+            <button type="button" onClick={failed ? closeFailed : stopLive} className={actionBtn}>
               <Square className="h-3.5 w-3.5" /> {failed ? "Close" : "Stop"}
             </button>
           </div>
@@ -248,6 +273,7 @@ export default function LivePanel({ data, isPro }: { data: RepoData; isPro: bool
               {n}
             </div>
           ))}
+          {state.mode === "running" && <EnvBuildCard status={state.status?.env} reads={state.envReads} stage={stage} onOpen={openEnv} />}
         </div>
         <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col rounded-xl border border-white/10 bg-black/60">
           <div className="flex-shrink-0 border-b border-white/10 px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-slate-500">Sandbox log</div>
@@ -261,6 +287,8 @@ export default function LivePanel({ data, isPro }: { data: RepoData; isPro: bool
           </pre>
         </div>
       </div>
+      {envSheet}
+      </>
     );
   }
 

@@ -197,3 +197,49 @@ test("next wrapper adds the loader and keeps iframe-blocking headers out", async
   assert.equal(wp.module.rules[0].use[0].loader, "/l.cjs");
   assert.ok(cfg.allowedDevOrigins.includes("*.e2b.app"));
 });
+
+test("reports settings that are read without a value, and never their values", () => {
+  const src = [
+    "const url = process.env.SUPABASE_URL;",
+    "const key = process.env['SUPABASE_KEY'];",
+    "const { STRIPE_KEY, PORT: port = 3000 } = process.env;",
+    "process.env.WRITTEN = 'x';",
+    "delete process.env.GONE;",
+    "function region() { return process.env.REGION || 'eu'; }",
+    "module.exports = { url, key, STRIPE_KEY, port, region: region(), written: process.env.WRITTEN };",
+  ].join("\n");
+  const out = transformCode(src, "/repo/lib/config.js", { repoRoot: ROOT, moduleKind: "cjs" });
+  assert.ok(out, "transform returned null");
+  const reads = [];
+  const sandbox = { module: { exports: {} }, console, process: { env: { SUPABASE_KEY: "sb-secret-value", REGION: "" } } };
+  sandbox.exports = sandbox.module.exports;
+  sandbox.globalThis = sandbox;
+  sandbox.__CA = { real: true, m: makeRuntime().runtime.m, env: (file, name, line) => reads.push({ file, name, line }) };
+  vm.runInNewContext(out.code, sandbox, { filename: "/repo/lib/config.js" });
+  const ex = sandbox.module.exports;
+  assert.equal(ex.url, undefined);
+  assert.equal(ex.key, "sb-secret-value");
+  assert.equal(ex.port, 3000);
+  assert.equal(ex.region, "eu");
+  assert.equal(ex.written, "x");
+  assert.equal(sandbox.process.env.WRITTEN, "x");
+  assert.deepEqual(
+    reads.map((r) => `${r.name}@${r.line}`).sort(),
+    ["PORT@3", "REGION@6", "STRIPE_KEY@3", "SUPABASE_URL@1", "WRITTEN@7"].filter((x) => x !== "WRITTEN@7").sort(),
+  );
+  assert.ok(reads.every((r) => r.file === "lib/config.js"));
+  assert.ok(!JSON.stringify(reads).includes("sb-secret-value"));
+});
+
+test("reads in files without functions still work, including import.meta.env", () => {
+  const out = transformCode("export const api = import.meta.env.VITE_API_URL ?? '/api';\n", "/repo/src/env.ts", { repoRoot: ROOT, runtimeFile: "/repo/.codeautopsy/rt.js" });
+  assert.ok(out, "transform returned null");
+  assert.match(out.code, /__caV\("VITE_API_URL", import\.meta\.env\.VITE_API_URL, 1\)/);
+  assert.match(out.code, /^import "\.\.\/\.codeautopsy\/rt\.js";/);
+  // Without the runtime (no __CA), reads just return their value.
+  const sandbox = { module: { exports: {} }, process: { env: {} } };
+  sandbox.globalThis = sandbox;
+  const cjs = transformCode("module.exports = process.env.MISSING || 'fallback';", "/repo/a.js", { repoRoot: ROOT, moduleKind: "cjs" });
+  vm.runInNewContext(cjs.code, sandbox);
+  assert.equal(sandbox.module.exports, "fallback");
+});
