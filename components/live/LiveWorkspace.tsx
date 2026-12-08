@@ -37,10 +37,12 @@ interface Props {
   actions: ReactNode;
   /** Shown in place of the app when it isn't running (demo screenshot, ended session). */
   appPlaceholder?: ReactNode;
+  /** Shown above the app in Use mode (missing settings). */
+  banner?: ReactNode;
   initialMode?: WorkspaceMode;
 }
 
-export default function LiveWorkspace({ state, repo, live, status, actions, appPlaceholder, initialMode = "use" }: Props) {
+export default function LiveWorkspace({ state, repo, live, status, actions, appPlaceholder, banner, initialMode = "use" }: Props) {
   const interactions = useMemo(
     () => buildInteractions(state.browser, state.server, state.clockOffsetMs),
     // version changes whenever events arrive
@@ -150,6 +152,7 @@ export default function LiveWorkspace({ state, repo, live, status, actions, appP
           }
         >
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+            {banner}
             <div className="min-h-0 flex-1">
               <BrowserWindow url={state.appUrl} live={live} placeholder={appPlaceholder} inspecting={inspecting} onInspectChange={setInspecting} />
             </div>

@@ -283,6 +283,8 @@
     };
   }
 
+  // Settings the app's code read that had no value: name, file and line only, once each.
+  const envSeen = new Set();
   globalThis.__CA = {
     real: true,
     v: 1,
@@ -290,6 +292,12 @@
       const h = makeHandle(file, meta);
       if (setHandle) setHandle(h);
       return h;
+    },
+    env(file, name, line) {
+      const key = file + "|" + name;
+      if (envSeen.has(key) || envSeen.size >= 300) return;
+      envSeen.add(key);
+      emit({ k: "env", n: String(name), f: file, l: line, side: "server", svc: SVC, t: now() });
     },
   };
 

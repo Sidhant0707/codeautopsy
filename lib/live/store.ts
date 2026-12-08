@@ -3,7 +3,8 @@
 // session (and the events recorded so far) survives switching analysis tabs.
 
 import { useSyncExternalStore } from "react";
-import type { LiveRawEvent, LiveRecording, LiveSession, LiveStatus, LiveTarget } from "./types";
+import { redactValues } from "./env";
+import type { LiveEnvRead, LiveRawEvent, LiveRecording, LiveSession, LiveStatus, LiveTarget } from "./types";
 
 export type LiveMode = "idle" | "starting" | "running" | "ended" | "demo";
 
@@ -30,6 +31,10 @@ export interface LiveState {
   /** Bumped whenever events change (cheap memo key). */
   version: number;
   recording: LiveRecording | null;
+  /** Settings the running app read without a value (names and places only). */
+  envReads: LiveEnvRead[];
+  /** Names of the settings given for this session (the values stay in this module, see envValues). */
+  envGiven: string[];
 }
 
 const initial: LiveState = {
@@ -48,6 +53,8 @@ const initial: LiveState = {
   sources: {},
   version: 0,
   recording: null,
+  envReads: [],
+  envGiven: [],
 };
 
 let state: LiveState = initial;
@@ -66,7 +73,10 @@ function clearRetry() {
 }
 let lastSeq = 0;
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
-let pending: { browser: LiveRawEvent[]; server: LiveRawEvent[]; logs: LiveLogLine[] } = { browser: [], server: [], logs: [] };
+let pending: { browser: LiveRawEvent[]; server: LiveRawEvent[]; logs: LiveLogLine[]; env: LiveEnvRead[] } = { browser: [], server: [], logs: [], env: [] };
+// Values of the settings given for the running session. Only sent to the sandbox;
+// never put in state (which can be downloaded) and forgotten when the session ends.
+let envValues: Record<string, string> = {};
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let messageListening = false;
 const sourceRequests = new Map<string, Promise<string | null>>();
@@ -88,15 +98,40 @@ function scheduleFlush() {
   flushTimer = setTimeout(() => {
     flushTimer = null;
     const p = pending;
-    pending = { browser: [], server: [], logs: [] };
-    if (!p.browser.length && !p.server.length && !p.logs.length) return;
+    pending = { browser: [], server: [], logs: [], env: [] };
+    if (!p.browser.length && !p.server.length && !p.logs.length && !p.env.length) return;
+    const envReads = p.env.length ? mergeEnvReads(state.envReads, p.env) : state.envReads;
     set({
+      envReads,
       browser: p.browser.length ? state.browser.concat(p.browser).slice(-MAX_EVENTS) : state.browser,
       server: p.server.length ? state.server.concat(p.server).slice(-MAX_EVENTS) : state.server,
       logs: p.logs.length ? state.logs.concat(p.logs).slice(-MAX_LOGS) : state.logs,
       version: state.version + 1,
     });
   }, 120);
+}
+
+function mergeEnvReads(have: LiveEnvRead[], fresh: LiveEnvRead[]): LiveEnvRead[] {
+  const seen = new Set(have.map((r) => r.name + "|" + r.file));
+  const out = have.slice();
+  for (const r of fresh) {
+    const key = r.name + "|" + r.file;
+    if (seen.has(key) || out.length >= 300) continue;
+    seen.add(key);
+    out.push(r);
+  }
+  return out;
+}
+
+/** Splits setting reads out of a batch and hides any value given for this session. */
+function takeEvents(events: LiveRawEvent[], side: "browser" | "server"): LiveRawEvent[] {
+  const rest: LiveRawEvent[] = [];
+  for (const e of events) {
+    if (e.k === "env") {
+      if (typeof e.n === "string" && e.n) pending.env.push({ name: e.n, file: e.f || "", line: e.l || 0, side: e.side || side });
+    } else rest.push(e);
+  }
+  return redactValues(rest, Object.values(envValues));
 }
 
 function subscribe(listener: () => void) {
@@ -126,7 +161,7 @@ function onMessage(ev: MessageEvent) {
   const data = ev.data as { __ca?: number; events?: LiveRawEvent[] } | null;
   if (!data || data.__ca !== 1 || !Array.isArray(data.events)) return;
   if (state.mode !== "running" || ev.origin !== appOrigin()) return;
-  for (const e of data.events) {
+  for (const e of takeEvents(data.events, "browser")) {
     if (e.k === "hello") {
       if (!state.appReady) set({ appReady: true });
     } else if (e.k === "location") {
@@ -234,7 +269,7 @@ function connectCollector(session: LiveSession) {
       pending.logs.push({ t: msg.t || Date.now(), src: msg.src || "runner", line: msg.line });
       scheduleFlush();
     } else if (msg.type === "spans" && msg.events) {
-      pending.server.push(...msg.events);
+      pending.server.push(...takeEvents(msg.events, "server"));
       scheduleFlush();
     }
   };
@@ -259,6 +294,7 @@ function stopKeepAlive() {
 }
 
 function endSession(message?: string) {
+  envValues = {};
   stopKeepAlive();
   clearRetry();
   if (es) es.close();
@@ -285,6 +321,7 @@ async function abandonSession(session: LiveSession) {
 export async function startLive(owner: string, repo: string, commitSha?: string): Promise<void> {
   ensureMessageListener();
   const repoKey = `${owner}/${repo}`;
+  envValues = {};
   set({ ...initial, mode: "starting", repoKey });
   let res: Response;
   try {
@@ -318,6 +355,7 @@ export async function stopLive(): Promise<void> {
 }
 
 export function resetLive() {
+  envValues = {};
   stopKeepAlive();
   clearRetry();
   if (es) es.close();
@@ -341,6 +379,40 @@ export function loadRecording(recording: LiveRecording, mode: LiveMode = "demo")
     version: 1,
     recording,
   });
+}
+
+/** The values given for the running session, to fill the settings form again. */
+export function getEnvValues(): Record<string, string> {
+  return { ...envValues };
+}
+
+/**
+ * Sends settings straight to the sandbox (never through CodeAutopsy's server).
+ * The sandbox restarts the app with them, or uses them when it first starts.
+ */
+export async function sendEnv(values: Record<string, string>): Promise<{ ok: true; restarting: boolean } | { ok: false; error: string }> {
+  const s = state.session;
+  if (!s || state.mode !== "running") return { ok: false, error: "The sandbox isn't running." };
+  const vars: Record<string, string> = {};
+  for (const [k, v] of Object.entries(values)) if (v) vars[k] = v;
+  let res: Response;
+  try {
+    res = await fetch(`${s.collectorUrl}/env`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-ca-token": s.token },
+      body: JSON.stringify({ vars }),
+    });
+  } catch {
+    return { ok: false, error: "Couldn't reach the sandbox. Check your connection and try again." };
+  }
+  const body = (await res.json().catch(() => ({}))) as { error?: string; restarting?: boolean };
+  if (!res.ok) {
+    if (res.status === 404) return { ok: false, error: "This sandbox was started before settings were supported. Start a new run to use them." };
+    return { ok: false, error: body.error || `The sandbox refused the settings (HTTP ${res.status}).` };
+  }
+  envValues = vars;
+  set({ envGiven: Object.keys(vars) });
+  return { ok: true, restarting: !!body.restarting };
 }
 
 export function clearInspected() {

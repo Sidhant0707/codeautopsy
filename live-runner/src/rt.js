@@ -233,6 +233,9 @@
     };
   }
 
+  // Settings the app's code read that had no value: name, file and line only, once each.
+  var envSeen = {};
+  var envCount = 0;
   var runtime = {
     real: true,
     v: VERSION,
@@ -240,6 +243,13 @@
       var h = makeHandle(file, meta);
       if (setHandle) setHandle(h);
       return h;
+    },
+    env: function (file, name, line) {
+      var key = file + "|" + name;
+      if (envSeen[key] || envCount >= 300) return;
+      envSeen[key] = 1;
+      envCount++;
+      emit({ k: "env", n: String(name), f: file, l: line, side: "browser", svc: CFG.svc || "web", t: now() });
     },
   };
   G.__CA = runtime;

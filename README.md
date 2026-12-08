@@ -135,6 +135,8 @@ E2B_API_KEY=e2b_...
 
 Runs are billed by E2B per second while a sandbox is alive; a sandbox stops when the user presses Stop, leaves the page, goes idle or reaches the session cap. Signed-in users get a daily number of runs and one sandbox at a time, and free runs also share one site-wide budget per day; a run that fails to start isn't counted against either.
 
+**App settings.** Repos run without their owner's secrets, so apps that need API keys stop where they read them. The sandbox lists the environment variables the code reads (and flags the ones the running app read with no value), and the panel's **Settings** lets people paste values for that one sandbox. Values go from the browser straight to the sandbox (never through CodeAutopsy's server), are kept in memory only, are masked in logs, replays and downloaded sessions, and are gone when the sandbox stops. Adding settings restarts the app in the same sandbox, so it doesn't use another run.
+
 **Without E2B (local development only):** `LIVE_PROVIDER=local` runs the sandbox runner as a process on your own machine. It downloads the repository and runs its `npm install` and dev servers there, so only use it with repositories you trust. It is ignored in production builds.
 
 **Security notes:** GitHub tokens never enter the sandbox (for private repos the server fetches a short-lived download link). Sandbox URLs are created public but unguessable, because the browser loads the app and its event stream from them directly (E2B's private-URL header can't be sent from an iframe), and every request to the event endpoint also needs the session's token, `.env` files and keys are never served as source, the app runs in a sandboxed iframe, and sandboxes are tied to the user who started them.

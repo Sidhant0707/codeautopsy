@@ -201,6 +201,36 @@ function paramNames(params) {
   return names;
 }
 
+// process.env.NAME, process.env["NAME"] and import.meta.env.NAME: the settings an app reads.
+function isProcessEnv(node) {
+  return t.isMemberExpression(node) && !node.computed && t.isIdentifier(node.object, { name: "process" }) && t.isIdentifier(node.property, { name: "env" });
+}
+function isImportMetaEnv(node) {
+  return (
+    t.isMemberExpression(node) && !node.computed && t.isMetaProperty(node.object) &&
+    node.object.meta.name === "import" && node.object.property.name === "meta" && t.isIdentifier(node.property, { name: "env" })
+  );
+}
+function isEnvObject(node) {
+  return isProcessEnv(node) || isImportMetaEnv(node);
+}
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+function envName(node) {
+  if (!t.isMemberExpression(node) || !isEnvObject(node.object)) return null;
+  const name = !node.computed && t.isIdentifier(node.property) ? node.property.name : node.computed && t.isStringLiteral(node.property) ? node.property.value : null;
+  return name && ENV_NAME.test(name) ? name : null;
+}
+/** A read, not a write: `process.env.X = …`, `delete process.env.X` and `process.env.X++` are left alone. */
+function isEnvRead(path) {
+  const p = path.parentPath;
+  if (!p) return false;
+  if ((p.isAssignmentExpression() || p.isAssignmentPattern()) && p.node.left === path.node) return false;
+  if (p.isUpdateExpression()) return false;
+  if (p.isUnaryExpression({ operator: "delete" })) return false;
+  if ((p.isForInStatement() || p.isForOfStatement()) && p.node.left === path.node) return false;
+  return true;
+}
+
 function call(obj, method, args) {
   return t.callExpression(t.memberExpression(t.identifier(obj), t.identifier(method)), args);
 }
@@ -239,6 +269,7 @@ function transformCode(code, file, opts) {
 
   const meta = [];
   let elements = 0;
+  let envReads = 0;
   const done = new WeakSet();
 
   function instrumentFunction(path) {
@@ -322,6 +353,35 @@ function transformCode(code, file, opts) {
   try {
     traverse(ast, {
       Function: { exit: instrumentFunction },
+      // Reports a setting that's read but has no value (name and line only, never the value).
+      MemberExpression(path) {
+        const name = envName(path.node);
+        if (!name || done.has(path.node) || !isEnvRead(path)) return;
+        done.add(path.node);
+        const line = path.node.loc ? path.node.loc.start.line : 0;
+        const wrapped = t.callExpression(t.identifier("__caV"), [t.stringLiteral(name), path.node, t.numericLiteral(line)]);
+        done.add(wrapped);
+        envReads++;
+        path.replaceWith(wrapped);
+        path.skip();
+      },
+      // const { A, B } = process.env
+      VariableDeclarator(path) {
+        const { id, init } = path.node;
+        if (!init || !isEnvObject(init) || !t.isObjectPattern(id) || done.has(init)) return;
+        const names = [];
+        for (const prop of id.properties) {
+          if (t.isObjectProperty(prop) && !prop.computed) {
+            const key = t.isIdentifier(prop.key) ? prop.key.name : t.isStringLiteral(prop.key) ? prop.key.value : null;
+            if (key && ENV_NAME.test(key)) names.push(key);
+          }
+        }
+        if (!names.length) return;
+        done.add(init);
+        const line = init.loc ? init.loc.start.line : 0;
+        envReads++;
+        path.node.init = t.callExpression(t.identifier("__caVO"), [init, t.arrayExpression(names.map((n) => t.stringLiteral(n))), t.numericLiteral(line)]);
+      },
       JSXOpeningElement(path) {
         const nameNode = path.node.name;
         let tag = "";
@@ -342,7 +402,7 @@ function transformCode(code, file, opts) {
     return null;
   }
 
-  if (!meta.length && !elements) return null;
+  if (!meta.length && !elements && !envReads) return null;
 
   const body = ast.program.body;
   const isModule = ast.program.sourceType === "module";
@@ -366,6 +426,13 @@ function transformCode(code, file, opts) {
       JSON.stringify(rel) + "," + JSON.stringify(meta) +
       ",function(h){__caM.h=h}):__caNoop())}" +
       "function __caNoop(){var f=function(){return 0},i=function(s,v){return v};return{e:f,a:f,l:f,x:f,r:i,s:i,u:i}}";
+    preamble.push(...parser.parse(snippet, { sourceType: "script" }).program.body);
+  }
+  if (envReads) {
+    // Hoisted like __caM, so reads at the top of the module and in circular imports work.
+    const snippet =
+      "function __caV(n,v,l){if(v===undefined||v===\"\"){var c=globalThis.__CA;if(c&&c.env)c.env(" + JSON.stringify(rel) + ",n,l)}return v}" +
+      "function __caVO(o,ns,l){for(var i=0;i<ns.length;i++)__caV(ns[i],o?o[ns[i]]:undefined,l);return o}";
     preamble.push(...parser.parse(snippet, { sourceType: "script" }).program.body);
   }
   body.unshift(...preamble);
