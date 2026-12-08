@@ -243,3 +243,25 @@ test("reads in files without functions still work, including import.meta.env", (
   vm.runInNewContext(cjs.code, sandbox);
   assert.equal(sandbox.module.exports, "fallback");
 });
+
+test("codeOnly keeps real code and hides comments, strings and docs, keeping line numbers", () => {
+  const { codeOnly } = require("../src/instrument.cjs");
+  const src = [
+    "// const { A, B } = process.env",
+    "const url = process.env.SUPABASE_URL; /* process.env.IN_BLOCK */",
+    'const s = "process.env.IN_STRING", k = process.env["BRACKET_KEY"], q = process.env[\'SQ_KEY\'];',
+    "const t = `${process.env.IN_EXPR}/x process.env.IN_TEXT ${ {a: 1}.a } ${process.env.AFTER}`;",
+    "const r = /process.env.IN_REGEX/g, half = a / b / process.env.DIVIDED;",
+    "const el = <p>Don't {process.env.NEXT_PUBLIC_JSX} it's</p>;",
+    "</div>; const z = process.env.AFTER_CLOSE;",
+  ].join("\n");
+  const out = codeOnly(src, "a.tsx");
+  assert.equal(out.length, src.length);
+  const reads = [...out.matchAll(/process\.env(?:\.(\w+)|\[\s*["'](\w+)["']\s*\])/g)].map((m) => `${m[1] || m[2]}@${out.slice(0, m.index).split("\n").length}`);
+  assert.deepEqual(reads, ["SUPABASE_URL@2", "BRACKET_KEY@3", "SQ_KEY@3", "IN_EXPR@4", "AFTER@4", "DIVIDED@5", "NEXT_PUBLIC_JSX@6", "AFTER_CLOSE@7"]);
+
+  const vue = codeOnly("<template>{{ process.env.IN_TEMPLATE }}</template>\n<script setup>\nconst x = import.meta.env.VITE_IN_SCRIPT\n</script>\n<p>import.meta.env.IN_HTML</p>", "a.vue");
+  assert.deepEqual(vue.match(/env\.\w+/g), ["env.VITE_IN_SCRIPT"]);
+  const astro = codeOnly("---\nconst k = import.meta.env.PUBLIC_KEY;\n---\n<p>import.meta.env.IN_PAGE</p>", "a.astro");
+  assert.deepEqual(astro.match(/env\.\w+/g), ["env.PUBLIC_KEY"]);
+});

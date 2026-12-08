@@ -701,6 +701,12 @@ function envNamesListed(text) {
 }
 
 async function scanEnv(plan) {
+  let scanTransform = null;
+  try {
+    scanTransform = require(path.join(HERE, "transform.cjs"));
+  } catch {
+    /* development checkout without a build: scan raw text */
+  }
   const found = envScan.names;
   const add = (name, rel, line) => {
     if (!name || ENV_IGNORE.test(name)) return;
@@ -738,6 +744,15 @@ async function scanEnv(plan) {
         continue;
       }
       if (!text.includes("env")) continue;
+      // Only real reads count: not ones in comments, strings or docs.
+      const code = scanTransform && scanTransform.codeOnly;
+      if (code) {
+        try {
+          text = code(text, e.name);
+        } catch {
+          /* scan the file as it is */
+        }
+      }
       const rel = path.relative(WORK, full).split(path.sep).join("/");
       const lineAt = (index) => text.slice(0, index).split("\n").length;
       for (const m of text.matchAll(ENV_READ)) add(m[1] || m[2], rel, lineAt(m.index));
