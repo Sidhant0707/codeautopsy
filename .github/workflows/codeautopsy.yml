@@ -1,7 +1,7 @@
 name: CodeAutopsy Architecture Scan
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize]
 
 jobs:
@@ -10,30 +10,17 @@ jobs:
     permissions:
       pull-requests: write # Required for posting comments to the PR
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Call CodeAutopsy Engine
-        id: autopsy
-        run: |
-          # 1. Hit your live Vercel API
-          RESPONSE=$(curl -s -X POST https://codeautopsy-lyart.vercel.app/api/github-action \
-            -H "Content-Type: application/json" \
-            -d "{\"owner\": \"${{ github.repository_owner }}\", \"repo\": \"${{ github.event.repository.name }}\", \"commitSha\": \"${{ github.event.pull_request.head.sha }}\"}")
-
-          # 2. Extract the markdown snippet using jq
-          SNIPPET=$(echo "$RESPONSE" | jq -r '.markdownSnippet')
-
-          # 3. Save to GitHub Environment for the next step
-          {
-            echo 'SNIPPET<<EOF'
-            echo "$SNIPPET"
-            echo 'EOF'
-          } >> $GITHUB_ENV
-
-      - name: Inject Interactive Map into PR
+      - name: Analyze architecture and comment on PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          # 4. Use GitHub CLI to post the comment
-          gh pr comment ${{ github.event.pull_request.number }} --body "$SNIPPET"
+          RESPONSE=$(curl --fail --silent --show-error -X POST https://codeautopsy-lyart.vercel.app/api/github-action \
+            -H "Content-Type: application/json" \
+            -d "$(jq -n --arg owner "$OWNER" --arg repo "$REPO" --arg commitSha "$COMMIT_SHA" \
+              '{owner: $owner, repo: $repo, commitSha: $commitSha}')")
+          SNIPPET=$(jq -er '.markdownSnippet | strings' <<< "$RESPONSE")
+          gh pr comment "$PR_NUMBER" --body "$SNIPPET"
