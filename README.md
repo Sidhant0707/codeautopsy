@@ -1,258 +1,500 @@
 <div align="center">
-  <img src="./public/codeautopsy-logo1.png" alt="CodeAutopsy Logo" width="80" height="80" />
-  <h1>CodeAutopsy</h1>
-  <p>Codebase intelligence platform. Point it at any GitHub repository — public or private — and get a complete architectural analysis in seconds.</p>
 
-  <img src="https://img.shields.io/badge/Deployed-Vercel-black?style=for-the-badge&logo=vercel" alt="Deployed on Vercel" />
-  <img src="https://img.shields.io/badge/AI-Cerebras-orange?style=for-the-badge" alt="Powered by Cerebras" />
-  <img src="https://img.shields.io/badge/Marketplace-GitHub_Action-2ea44f?style=for-the-badge&logo=github" alt="GitHub Action" />
-  <br/>
-  <a href="https://codeautopsy-lyart.vercel.app/analyze?repo=Sidhant0707/codeautopsy">
-    <img src="https://codeautopsy-lyart.vercel.app/api/badge?repo=Sidhant0707/codeautopsy&v=1" alt="CodeAutopsy Health" />
-  </a>
+<img src="./docs/assets/hero.svg" alt="CodeAutopsy: the architecture, risks and blast radius of any GitHub repo, in seconds" width="100%" />
 
-<br/><br/>
 <br/>
-<a href="https://codeautopsy-lyart.vercel.app">
-<img src="https://img.shields.io/badge/⚡ Try it Live — codeautopsy--lyart.vercel.app-%230b1120?style=for-the-badge&logoColor=white" />
+
+<a href="https://codeautopsy-lyart.vercel.app"><img src="https://img.shields.io/badge/Try_it_live-codeautopsy--lyart.vercel.app-0b1120?style=for-the-badge" alt="Try it live" /></a>
+<img src="https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js" alt="Next.js 16" />
+<img src="https://img.shields.io/badge/AI-Groq_gpt--oss-f59e0b?style=for-the-badge" alt="AI: Groq gpt-oss" />
+<img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" />
+
+<a href="https://codeautopsy-lyart.vercel.app/analyze?repo=Sidhant0707/codeautopsy">
+  <img src="https://codeautopsy-lyart.vercel.app/api/badge?repo=Sidhant0707/codeautopsy&v=1" alt="CodeAutopsy health score" />
 </a>
-<br/>
+
+**[Quick start](#-quick-start-5-minutes)** · **[Features](#-features-and-how-to-use-them)** · **[Configuration](#-configuration)** · **[Troubleshooting](#-troubleshooting)** · **[Contributing](#-contributing)**
 
 </div>
 
 ---
 
-## What it does
+## 📖 What is CodeAutopsy?
 
-Understanding a large unfamiliar codebase takes hours. Reviewing a PR without knowing its blast radius is a gamble. CodeAutopsy solves both.
+Opening a large, unfamiliar codebase usually means hours of clicking through files before you know where anything is. Reviewing a pull request without knowing what depends on the changed files is a guess.
 
-Six analysis modules run on every repository:
+CodeAutopsy fixes both. Paste a GitHub URL (or upload a `.zip`) and within seconds you get:
 
-| Module                | What it does                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| **Blueprint Map**     | Interactive dependency graph with 3 visualization modes — dependency flow, folder structure, codebase weight |
-| **Risk Radar**        | Finds articulation points, bridge edges, circular dependencies, and orphaned code                            |
-| **Diagnostic Engine** | CFG analysis for unreachable code, missing error handling, and infinite loops                                |
-| **PR Impact**         | Blast radius prediction before a change ships                                                                |
-| **Arch Insights**     | Ranks files by architectural influence using PageRank and betweenness centrality                             |
-| **Read Docs**         | Instant documentation and onboarding guide for any repo                                                      |
+- a **map** of how every file depends on every other file,
+- the **risky spots**: files that would break many others, import cycles, dead code,
+- a **plain-English guide** to the repo, written by AI from the most important files,
+- the **blast radius** of any pull request, and
+- a **live run** of the app in a sandbox, where you can click a button and watch the call travel through the code.
 
----
+### How the pieces fit together
 
-## This is not an AI wrapper
+<img src="./docs/assets/architecture.svg" alt="Architecture: the web app, CLI and GitHub webhooks call Next.js API routes on Vercel, which use GitHub, Groq, Supabase, Upstash Redis, E2B and Gemini" width="100%" />
 
-Most "AI code analysis" tools dump a repository into an LLM and hope for the best.
+### This is not an AI wrapper
 
-CodeAutopsy runs four deterministic layers before any AI call is made:
+Most "AI code analysis" tools paste the repo into an LLM and hope for the best. CodeAutopsy does the hard part with ordinary algorithms first, and only then asks the AI to explain the result.
 
-**Layer 1 — Repository Parser**
-Downloads the whole repository at its latest commit in a single request (GitHub's tarball endpoint), falling back to per-file fetches if that fails. Filters noise intelligently — ignores `node_modules`, `dist`, lock files, binaries. Detects entry points from framework conventions (Next.js, Remix, SvelteKit, Python apps) and `package.json`.
+<img src="./docs/assets/pipeline.svg" alt="The four analysis layers: repo parser, static analysis, structured AI, infrastructure" width="100%" />
 
-**Layer 2 — Static Analysis Engine**
-This is where the real work happens. Regex parsing extracts static imports, dynamic `import()`, `require()` and Python imports across the codebase. Imports are resolved with `tsconfig`/`jsconfig` path aliases (including `extends` and per-package configs in monorepos) and workspace package names. Fan-in scores are computed to identify core utility modules. Files are ranked by architectural significance using Fan-in + Depth + Role weighting.
-
-The graph analysis uses:
-
-- **Tarjan's algorithm** — articulation point detection and import-cycle detection
-- **Brandes' algorithm** — betweenness centrality scoring
-- **PageRank** — architectural hub identification
-- **Force-directed layout** — interactive dependency visualization
-
-No AI is involved in this layer. The structural risks are real because the math is real.
-
-**Layer 3 — Structured AI Analysis**
-Only the top-ranked files reach the LLM — preventing "lost in the middle" degradation. Output is forced into a strict typed JSON schema for consistent rendering. PR diffs are pre-scanned locally for hardcoded secrets before anything reaches the AI. If secrets are found, risk assessments are physically overridden to HIGH RISK regardless of what the LLM returns.
-
-**Layer 4 — Infrastructure**
-Supabase PostgreSQL caching keyed by `repo_url + commit_sha + analysis_version`. Upstash Redis rate limiting (3 analyses/day without signing in, 5 signed in, 100 on Specialist). `@supabase/ssr` for stateless auth and private repo token injection.
+| Layer | What it does | Where in the code |
+| --- | --- | --- |
+| **1. Repo parser** | Downloads the repo at its latest commit in one tarball request (falls back to per-file fetches). Skips `node_modules`, build output, lock files and binaries. Detects entry points from framework conventions (Next.js, Remix, SvelteKit, Python) and `package.json`. | `lib/fetcher.ts`, `lib/file-filter.ts`, `lib/entry-points.ts` |
+| **2. Static analysis** | Extracts static imports, dynamic `import()`, `require()` and Python imports. Resolves `tsconfig`/`jsconfig` path aliases (including `extends` and monorepo packages). Runs **Tarjan** (articulation points, cycles), **Brandes** (betweenness centrality) and **PageRank** on the graph. No AI here. | `lib/dependency-graph.ts`, `lib/resolve-aliases.ts`, `lib/algorithms/` |
+| **3. Structured AI** | Sends only the top-ranked files to the LLM, so nothing gets "lost in the middle". The answer must match a typed JSON schema. PR diffs are scanned for secrets locally first, and if any are found the risk is forced to HIGH whatever the AI says. | `lib/cerebras.ts` (Groq client), `lib/ai/groq.ts` |
+| **4. Infrastructure** | Caches results in Supabase keyed by `repo + commit SHA + analysis version`, so a second look is instant. Upstash Redis enforces daily limits. | `lib/analysis-cache.ts`, `lib/ratelimit.ts` |
 
 ---
 
-## Private repos and pull request comments (GitHub App)
+## 🧭 Features and how to use them
 
-Private repositories are read through the **CodeAutopsy GitHub App**, which only gets read access to the code of the repos you choose. Signed-in users can analyze a private repo when the app is installed on it and their GitHub account can see the repo (Specialist plan).
+Every analysis opens on the **Analyze** page, which has seven tabs. The sections below explain each one and how to use it.
 
-The same app posts a **blast-radius comment on every pull request**: which files import the changed files (up to 3 levels), which pages and API routes are affected, and a check for secrets in added lines. It updates one comment on each push instead of adding new ones.
+### 1. Analyze a repository
 
-### Setting up the app (once, free)
+**What it does:** runs the full pipeline above on a public GitHub repo (or a private one, see [Private repos](#9-private-repositories)), or on a `.zip` of your own code.
 
-1. Go to **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**.
-2. Fill in:
-   - **Name:** e.g. `CodeAutopsy` (its URL name becomes the slug below)
-   - **Homepage URL:** `https://codeautopsy-lyart.vercel.app`
-   - **Webhook URL:** `https://codeautopsy-lyart.vercel.app/api/webhooks/github`
-   - **Webhook secret:** a long random string (`openssl rand -hex 32`)
-3. **Repository permissions:** Contents → Read-only, Metadata → Read-only, Pull requests → Read and write. Nothing else.
-4. **Subscribe to events:** Pull request.
-5. **Where can this app be installed:** Any account.
-6. Create it, then **Generate a private key** (downloads a `.pem` file).
-7. Add these environment variables in Vercel (Production and Preview), then redeploy:
+**How to use it:**
+1. Open the home page.
+2. Paste a repo URL such as `https://github.com/facebook/react` into the box and press **Enter**.
+3. Wait a few seconds while the loading screen shows each stage.
+4. You land on `/analyze?repo=owner/name` with the tabs below.
 
-```env
-GITHUB_APP_ID=123456                       # "App ID" on the app's page
-GITHUB_APP_PRIVATE_KEY=-----BEGIN RSA...   # the whole .pem file (newlines or \n are both fine)
-GITHUB_APP_WEBHOOK_SECRET=...              # the webhook secret from step 2
-NEXT_PUBLIC_GITHUB_APP_SLUG=codeautopsy    # from https://github.com/apps/<slug>
-# Optional: also cache private analyses in the analyses table. Only turn this on
-# after confirming its row-level security lets users read only their own rows.
-# STORE_PRIVATE_ANALYSES=true
+To analyze code that isn't on GitHub, drop a **`.zip`** onto the upload area instead. It is unpacked in your browser.
+
+> **Daily limits:** 3 analyses a day signed out, 10 signed in, and 100 on the Specialist plan.
+
+### 2. Read Docs
+
+**What it does:** an AI-written onboarding guide covering what the project does, its main entry points, how the key files relate, and where to start reading. It also shows the repo's health score and grade.
+
+**How to use it:**
+1. Open the **Read Docs** tab (it is the default).
+2. Read the overview from top to bottom.
+3. Use **Export** to download the report as Markdown, or **Share** to copy a link.
+
+### 3. Blueprint Map
+
+**What it does:** an interactive picture of the codebase, in three views:
+
+| View | Shows | Good for |
+| --- | --- | --- |
+| **Dependency Flow** | files as nodes, imports as arrows | seeing what depends on what |
+| **Folder Structure** | the directory tree | finding your way around |
+| **Codebase Weight** | a treemap sized by file size | spotting huge files |
+
+**How to use it:**
+1. Open the **Blueprint Map** tab and pick a view at the top.
+2. Scroll to zoom and drag to pan.
+3. In the risk and insight panels, click an item to highlight it on the graph.
+
+### 4. Risk Radar
+
+**What it does:** lists structural risks found by graph algorithms:
+
+- **Articulation points:** files that, if broken, split the codebase in two.
+- **Bridge edges:** single imports that hold two parts of the app together.
+- **Circular dependencies:** import cycles.
+- **Orphaned code:** files nothing imports.
+
+**How to use it:**
+1. Open the **Risk Radar** tab.
+2. Start with the items marked most severe.
+3. Signed-in Specialist users can press **Generate test** on a risky file to get a starter unit test for it.
+
+### 5. Arch Insights
+
+**What it does:** ranks files by how much the architecture depends on them, using PageRank and betweenness centrality, and shows how stable each module is (how much it depends on others versus how much others depend on it).
+
+**How to use it:** open the **Arch Insights** tab and read the top of the list. Those are the files to understand first and to change with the most care.
+
+### 6. Diagnostic Engine (Code Doctor)
+
+**What it does:** two things in one tab.
+- **Static checks** from a control-flow graph: unreachable code after `return`/`throw`, `async` functions with `await` but no `try/catch`, and `while(true)` loops with no `break`.
+- **Code Doctor:** paste a stack trace or error message and it finds the files involved, follows their imports and explains the likely cause.
+
+**How to use Code Doctor:**
+1. Open the **Diagnostic Engine** tab.
+2. Paste the error, for example `TypeError: Cannot read properties of undefined…`.
+3. Press analyze. You get the suspect files, a highlighted diagram of the path, and fix suggestions.
+4. Rate the answer with 👍 / 👎 so it improves.
+
+> Code Doctor allows 3 debug runs a day.
+
+### 7. PR Impact
+
+**What it does:** predicts what a pull request can break before you merge it: the files that import the changed files (up to 3 levels deep), the pages and API routes they reach, and any secrets in the added lines.
+
+**How to use it:**
+1. Open the **PR Impact** tab, or go to `/pr-scan`.
+2. Paste a PR URL such as `https://github.com/owner/repo/pull/1`.
+3. Read the blast radius list and the risk level.
+
+Want this on every PR automatically? See the [GitHub App](#9-private-repositories).
+
+<img src="./docs/assets/pr-flow.svg" alt="Pull request flow: PR opened, webhook, import graph, secret scan, one comment updated in place" width="100%" />
+
+### 8. Live X-ray
+
+**What it does:** builds the repo in a private cloud sandbox and opens the running app inside CodeAutopsy. Click something in the app and a 3D replay shows the path the click took: the component, the handler, every function it called (with real arguments and return values), the request, the server route and the database queries.
+
+<img src="./docs/assets/live-xray.svg" alt="Live X-ray: a click on Add todo travels through onClick, addTodo, POST /todos, the route handler and an INSERT query" width="100%" />
+
+**How to use it:**
+1. Open the **Live X-ray** tab and press **Run this repo**. Installing and starting the app takes a minute or two.
+2. Use the app in the embedded browser window.
+3. Watch each click appear in the feed, then open it to replay it in 3D.
+4. Switch on **Inspect** and hover an element to see which file renders it.
+5. If the app needs API keys, open **Settings**, paste values, and the app restarts with them. Values stay in the sandbox's memory only and are gone when it stops.
+6. Press **Stop** when done. Sandboxes also stop when you leave the page or go idle.
+
+No account for it? **Watch a recorded demo** plays a saved session.
+
+**Supported:** Next.js, Vite (React; in Vue and Svelte only the `.js`/`.ts` code is traced), Create React App, and Node servers (Express, Fastify, Koa, Hono, NestJS, Hapi…) in JS or TS, with npm, pnpm, yarn or bun. Postgres, MySQL, Redis and MongoDB queries are recognised.
+
+### 9. Private repositories
+
+**What it does:** reads private repos through the **CodeAutopsy GitHub App**, which gets read-only access to only the repos you choose. The same app posts the blast-radius comment on pull requests.
+
+**How to use it:**
+1. Sign in and upgrade to **Specialist**.
+2. Install the GitHub App on the repos you want (the app prompts you with a link).
+3. Analyze the private repo's URL as usual.
+
+### 10. Repo Chat
+
+**What it does:** ask questions about the analyzed repo in plain English ("Where is auth handled?"). It retrieves the relevant files with embeddings and answers from them.
+
+**How to use it:** open the chat panel on the Analyze page, type a question and press **Enter**. Signed-out visitors get 10 messages a day.
+
+### 11. Dashboard and history
+
+**What it does:** `/dashboard` lists the repos you've analyzed, sortable by latest or most analyzed. `/history` shows past runs.
+
+**How to use it:** sign in, then open **Dashboard** from the header. Click a repo to reopen its cached analysis.
+
+### 12. Health badge for your README
+
+**What it does:** a live badge showing your repo's health grade, linking to its analysis.
+
+**How to use it:** analyze your repo, open the badge panel, choose **Markdown** or **HTML**, copy it into your README. The Markdown looks like this:
+
+```markdown
+[![CodeAutopsy Health](https://codeautopsy-lyart.vercel.app/api/badge?repo=OWNER/REPO)](https://codeautopsy-lyart.vercel.app/analyze?repo=OWNER/REPO)
 ```
 
-Install link for users: `https://github.com/apps/<slug>/installations/new`.
+### 13. CLI
 
----
+**What it does:** runs an analysis from your terminal, with no cloning.
 
-## Live X-ray (run the repo, watch the code work)
-
-The **Live X-ray** tab builds the repository in a private cloud sandbox and opens the running app inside CodeAutopsy. Click something in the app and a 3D replay shows the path that click took: the component that rendered the button, the handler, every function it called (with the real arguments and return values), the request, the server route and functions that handled it, and the queries sent to the database. Hovering the app in **Inspect** mode shows which file renders each element.
-
-How it works:
-
-1. `/api/live/start` creates an [E2B](https://e2b.dev) sandbox, downloads the repo at the analysed commit and starts `live-runner/src/runner.mjs` inside it.
-2. The runner installs dependencies, then starts the app's dev servers with a Babel transform that wraps the project's functions (not `node_modules`) and tags JSX elements with their source location. The page and the Node servers report calls, requests and queries as they happen.
-3. The browser receives the page's events over `postMessage` and the server's over a token-protected event stream, joins the two (W3C `traceparent`, or method + path + time), and replays each interaction in React Three Fiber.
-
-**Runs:** Next.js, Vite (React; in Vue and Svelte apps the `.js`/`.ts` code is traced, not the `.vue`/`.svelte` components), Create React App, and Node servers (Express, Fastify, Koa, Hono, NestJS, Hapi …) in JavaScript or TypeScript, with npm, pnpm, yarn or bun. Postgres, MySQL, Redis and MongoDB traffic is recognised. Apps start with the values from `.env.example` (no real secrets are copied in), so features that need external accounts may not work.
-
-### Setting it up (free tier)
-
-1. Create an E2B account (the Hobby plan is free, with a one-time usage credit) and copy an API key.
-2. Put the key in `.env.local` as `E2B_API_KEY=...`, then build the sandbox image once (Node 22, 2 vCPU, 4 GB) with `npm run live:template`. Without it, runs use E2B's smaller default image.
-3. Add `E2B_API_KEY` to Vercel (Production and Preview) and redeploy.
-
-```env
-E2B_API_KEY=e2b_...
-# Optional (defaults shown)
-# LIVE_E2B_TEMPLATE=codeautopsy-live
-# LIVE_RUNS_PER_DAY_FREE=1           # 0 makes running repos Specialist-only
-# LIVE_RUNS_PER_DAY_PRO=10
-# LIVE_RUNS_PER_DAY_FREE_TOTAL=100   # free runs a day across all free accounts; caps sandbox spend
-# LIVE_MAX_SESSION_MS_FREE=600000    # 10 minutes
-# LIVE_MAX_SESSION_MS_PRO=1800000    # 30 minutes (E2B Hobby sessions end at 1 hour)
-# LIVE_IDLE_TIMEOUT_MS=600000        # stop when the page hasn't checked in for 10 minutes
-# LIVE_PROVIDER=none                 # turn Live X-ray off
-```
-
-Runs are billed by E2B per second while a sandbox is alive; a sandbox stops when the user presses Stop, leaves the page, goes idle or reaches the session cap. Signed-in users get a daily number of runs and one sandbox at a time, and free runs also share one site-wide budget per day; a run that fails to start isn't counted against either.
-
-**App settings.** Repos run without their owner's secrets, so apps that need API keys stop where they read them. The sandbox lists the environment variables the code reads (and flags the ones the running app read with no value), and the panel's **Settings** lets people paste values for that one sandbox. Values go from the browser straight to the sandbox (never through CodeAutopsy's server), are kept in memory only, are masked in logs, replays and downloaded sessions, and are gone when the sandbox stops. Adding settings restarts the app in the same sandbox, so it doesn't use another run.
-
-**Without E2B (local development only):** `LIVE_PROVIDER=local` runs the sandbox runner as a process on your own machine. It downloads the repository and runs its `npm install` and dev servers there, so only use it with repositories you trust. It is ignored in production builds.
-
-**Security notes:** GitHub tokens never enter the sandbox (for private repos the server fetches a short-lived download link). Sandbox URLs are created public but unguessable, because the browser loads the app and its event stream from them directly (E2B's private-URL header can't be sent from an iframe), and every request to the event endpoint also needs the session's token, `.env` files and keys are never served as source, the app runs in a sandboxed iframe, and sandboxes are tied to the user who started them.
-
-**Developing it:** the sandbox code lives in `live-runner/src` and is bundled into `public/live-runner/` by `npm run live:build` (this runs automatically before `dev` and `build`). `npm run live:test` tests the instrumentation; `lib/__tests__/live-xray.test.ts` covers trace joining and the 3D layout. `live-runner/fixtures/todo-vite-express` is a small app to try it on, and `public/live-demo/recording.json` is the recorded session behind "Watch a recorded demo".
-
----
-
-## GitHub Action
-
-Make your repository self-documenting. The CodeAutopsy Action automatically generates and injects a live architecture map into your README on every push.
-
-**1. Add the map beacon to your README:**
-
-```html
-<!-- CODEAUTOPSY_MAP_START -->
-<!-- CODEAUTOPSY_MAP_END -->
-```
-
-**2. Add the workflow:**
-
-```yaml
-name: Update Architecture Map
-
-on:
-  push:
-    branches: [main, master]
-
-jobs:
-  update-map:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: CodeAutopsy Architecture Sync
-        uses: Sidhant0707/codeautopsy-action@v1.0.0
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-```
-
----
-
-## Tech stack
-
-| Layer               | Technology                                       |
-| ------------------- | ------------------------------------------------ |
-| Frontend            | Next.js (App Router), TailwindCSS, Framer Motion |
-| Graph Visualization | React Flow, D3.js                                |
-| 3D Replay           | three.js, React Three Fiber, drei                |
-| Code Sandboxes      | E2B                                              |
-| AI Analysis         | Groq — GPT-OSS 120B                              |
-| Repo Chat           | Groq — GPT-OSS 20B (free), 120B (Pro)            |
-| Data Fetching       | GitHub REST API, Git Trees API                   |
-| Database & Auth     | Supabase (PostgreSQL)                            |
-| Rate Limiting       | Upstash Redis                                    |
-| Diagrams            | Mermaid.js                                       |
-| Deployment          | Vercel                                           |
-
----
-
-## Running locally
+**How to use it:**
 
 ```bash
-git clone https://github.com/Sidhant0707/codeautopsy
+npm install -g codeautopsy-cli
+codeautopsy analyze https://github.com/facebook/react
+```
+
+Without a key you get 3 runs a day per IP. With an API key it's 30 an hour:
+
+```bash
+export CODEAUTOPSY_API_KEY=cak_your_key_here
+```
+
+### 14. REST API
+
+**What it does:** the same analysis over HTTP, for scripts and CI.
+
+**How to use it:**
+1. While signed in, create a key with `POST /api/keys` (optional body: `{"label": "CI"}`). The key is shown once, so copy it. There is no page for this yet.
+2. Call the API:
+
+```bash
+curl -X POST https://codeautopsy-lyart.vercel.app/api/v1/analyze \
+  -H "Authorization: Bearer cak_your_key_here" \
+  -H "Content-Type: application/json" \
+  -d '{"repoUrl": "https://github.com/facebook/react"}'
+```
+
+Responses include `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers.
+
+### 15. GitHub Action (auto-updating architecture map)
+
+**What it does:** keeps an architecture map in your README up to date on every push.
+
+**How to use it:**
+1. Add these two markers where the map should go in your README:
+
+   ```html
+   <!-- CODEAUTOPSY_MAP_START -->
+   <!-- CODEAUTOPSY_MAP_END -->
+   ```
+
+2. Add `.github/workflows/codeautopsy.yml`:
+
+   ```yaml
+   name: Update Architecture Map
+   on:
+     push:
+       branches: [main, master]
+   jobs:
+     update-map:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v4
+         - uses: Sidhant0707/codeautopsy-action@v1.0.0
+           with:
+             github_token: ${{ secrets.GITHUB_TOKEN }}
+   ```
+
+3. Push. The map appears between the markers.
+
+### Plans at a glance
+
+| | Signed out | Free account | Specialist ($2/mo) |
+| --- | :---: | :---: | :---: |
+| Analyses per day | 3 | 10 | 100 |
+| Private repos | – | – | ✅ |
+| Test generation | – | – | ✅ |
+| Live X-ray runs per day | – | 1 | 10 |
+
+---
+
+## 🚀 Quick start (5 minutes)
+
+**You need:** Node.js 20 or later, npm, and free accounts on [Groq](https://console.groq.com), [Supabase](https://supabase.com) and [Upstash](https://upstash.com), plus a GitHub personal access token.
+
+```bash
+git clone https://github.com/rahul48635/codeautopsy.git
 cd codeautopsy
 npm install
 ```
 
-Create `.env.local`:
+Create `.env.local` in the project root. This is the **smallest one that works** for public repo analysis:
 
 ```env
-GITHUB_TOKEN=your_github_token
-GITHUB_FALLBACK_TOKEN=your_fallback_token
-GROQ_API_KEY=your_groq_api_key
-GEMINI_API_KEY=your_gemini_api_key
-# GitHub App (private repos + PR comments), see "Setting up the app" above
-GITHUB_APP_ID=your_app_id
-GITHUB_APP_PRIVATE_KEY=your_app_private_key_pem
-GITHUB_APP_WEBHOOK_SECRET=your_app_webhook_secret
-NEXT_PUBLIC_GITHUB_APP_SLUG=your_app_slug
-USE_CEREBRAS_FOR_ANALYSIS=true
-# Optional model overrides
-# GROQ_MODEL_PRIMARY=openai/gpt-oss-120b
-# GROQ_MODEL_FAST=openai/gpt-oss-20b
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-SUPABASE_SERVICE_KEY=your_supabase_service_key
-UPSTASH_REDIS_REST_URL=your_upstash_url
-UPSTASH_REDIS_REST_TOKEN=your_upstash_token
-# Live X-ray (optional), see "Live X-ray" above
-E2B_API_KEY=your_e2b_api_key
+GITHUB_TOKEN=ghp_...                     # personal access token, no scopes needed for public repos
+GROQ_API_KEY=gsk_...
+USE_CEREBRAS_FOR_ANALYSIS=true           # must be "true": turns on AI analysis (it uses Groq, the name is historical)
+NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
+SUPABASE_SERVICE_KEY=eyJ...
+UPSTASH_REDIS_REST_URL=https://xxxx.upstash.io
+UPSTASH_REDIS_REST_TOKEN=...
 ```
+
+Then start it and open http://localhost:3000:
 
 ```bash
 npm run dev
 ```
 
+> `npm run dev` first bundles the Live X-ray runner (`live-runner/build.mjs`). That is expected and takes a few seconds.
+
+### Database tables
+
+The app expects these Supabase tables. There are no migration files in the repo yet, so create them in the Supabase SQL editor:
+
+| Table | Used for |
+| --- | --- |
+| `analyses` | cached analysis results |
+| `profiles` | user plan (`plan_tier`) |
+| `subscriptions` | payment subscriptions |
+| `api_keys` | hashed REST API keys |
+| `ai_usage` | AI usage tracking |
+| `pr_analyses` | PR Impact results |
+| `debug_analyses`, `debug_feedback` | Code Doctor runs and ratings |
+| `codebase_embeddings` | Repo Chat embeddings |
+| `razorpay_event_log` | processed payment webhooks |
+
 ---
 
-## Contributing
+## ⚙️ Configuration
 
-The areas that would benefit most from contribution right now:
+All environment variables the code reads, grouped by feature. Only the **Core** group is needed to run locally.
 
-- Additional language support for the static analysis engine
-- More graph algorithm implementations
-- New LLM provider integrations
-- UI improvements to the visualization layers
+<details open>
+<summary><b>Core (required)</b></summary>
 
-Fork the repo, create a feature branch, open a PR. See `CONTRIBUTING.md` for architecture guidelines.
+| Variable | What it's for |
+| --- | --- |
+| `GITHUB_TOKEN` | GitHub API reads for public repos |
+| `GITHUB_FALLBACK_TOKEN` | optional second token, used when the first one is rejected |
+| `GROQ_API_KEY` | AI analysis, chat, Code Doctor |
+| `USE_CEREBRAS_FOR_ANALYSIS` | set to `true` to enable AI analysis |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase client and auth |
+| `SUPABASE_SERVICE_KEY` | server-side writes (cache, webhooks) |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | rate limiting |
+
+</details>
+
+<details>
+<summary><b>AI models and chat</b></summary>
+
+| Variable | Default | What it's for |
+| --- | --- | --- |
+| `GROQ_MODEL_PRIMARY` | `openai/gpt-oss-120b` | main analysis model |
+| `GROQ_MODEL_FAST` | `openai/gpt-oss-20b` | fast model (chat on free plan) |
+| `GEMINI_API_KEY` | – | embeddings for Repo Chat |
+| `INGEST_URL`, `INGEST_API_KEY` | `http://localhost:3000/api/ingest` | optional LLM tracing with `0xtrace` |
+
+</details>
+
+<details>
+<summary><b>GitHub App (private repos and PR comments)</b></summary>
+
+| Variable | What it's for |
+| --- | --- |
+| `GITHUB_APP_ID` | the app's ID |
+| `GITHUB_APP_PRIVATE_KEY` | the whole `.pem` file (real newlines or `\n` both work) |
+| `GITHUB_APP_WEBHOOK_SECRET` | verifies webhooks (`GITHUB_WEBHOOK_SECRET` also accepted) |
+| `NEXT_PUBLIC_GITHUB_APP_SLUG` | from `https://github.com/apps/<slug>` |
+| `NEXT_PUBLIC_SITE_URL` | base URL used in PR comment links |
+| `STORE_PRIVATE_ANALYSES` | `true` to cache private analyses too. Only enable after checking row-level security on `analyses`. |
+
+**Setting up the app (once, free):**
+1. GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**.
+2. Homepage URL: your site. Webhook URL: `https://<your-site>/api/webhooks/github`. Webhook secret: `openssl rand -hex 32`.
+3. Repository permissions: **Contents** read-only, **Metadata** read-only, **Pull requests** read and write.
+4. Subscribe to the **Pull request** event. Allow installs on **Any account**.
+5. Create it, then **Generate a private key**.
+6. Set the variables above and redeploy. Users install from `https://github.com/apps/<slug>/installations/new`.
+
+</details>
+
+<details>
+<summary><b>Live X-ray (E2B sandboxes)</b></summary>
+
+| Variable | Default | What it's for |
+| --- | --- | --- |
+| `E2B_API_KEY` | – | turns on Live X-ray |
+| `LIVE_PROVIDER` | E2B | `none` turns it off; `local` runs on your machine (dev only, trusted repos only) |
+| `LIVE_E2B_TEMPLATE` | `codeautopsy-live` | sandbox image name |
+| `LIVE_E2B_CPUS`, `LIVE_E2B_MEMORY_MB` | `2`, `4096` | template size for `npm run live:template` |
+| `LIVE_RUNS_PER_DAY_FREE` | `1` | runs per free user per day (`0` = Specialist only) |
+| `LIVE_RUNS_PER_DAY_PRO` | `10` | runs per Specialist user per day |
+| `LIVE_RUNS_PER_DAY_FREE_TOTAL` | `100` | site-wide cap on free runs, to limit spend |
+| `LIVE_MAX_SESSION_MS_FREE` / `_PRO` | 10 min / 30 min | session length cap |
+| `LIVE_IDLE_TIMEOUT_MS` | 10 min | stop when the page stops checking in |
+
+**Setup:** create a free E2B account, put `E2B_API_KEY` in `.env.local`, run `npm run live:template` once to build the image, then add the key to your host and redeploy. E2B bills per second while a sandbox runs.
+
+**Security:** GitHub tokens never enter the sandbox, `.env` files are never served as source, the app runs in a sandboxed iframe, and every request to the event stream needs the session's token.
+
+</details>
+
+<details>
+<summary><b>Payments and admin</b></summary>
+
+| Variable | What it's for |
+| --- | --- |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay checkout |
+| `RAZORPAY_PLAN_ID` | the Specialist subscription plan |
+| `RAZORPAY_WEBHOOK_SECRET` | verifies Razorpay webhooks |
+| `LEMONSQUEEZY_WEBHOOK_SECRET` | verifies Lemon Squeezy webhooks |
+| `AUTHOR_EMAIL` | this account skips rate limits |
+
+</details>
 
 ---
 
-## License
+## 🗂️ Project structure
 
-MIT — see `LICENSE` for details.
+```text
+app/                  Next.js App Router pages and API routes
+  analyze/            the main analysis page
+  api/analyze/        full analysis pipeline (web)
+  api/v1/analyze/     public REST API (API keys)
+  api/analyze-pr/     PR Impact
+  api/debug/analyze/  Code Doctor
+  api/chat/           Repo Chat
+  api/live/           Live X-ray start / status
+  api/webhooks/       GitHub, Razorpay, Lemon Squeezy
+components/           React UI (analyze tabs, live, debug, landing…)
+hooks/                client hooks for the analyze page
+lib/
+  algorithms/         PageRank, betweenness, cycles, dead code…
+  pipeline/           the AST analysis pipeline
+  github/             GitHub App, PR fetch, blast radius
+  live/               Live X-ray sandbox orchestration
+  debug/              stack-trace parsing and traversal
+live-runner/          code that runs inside the sandbox (bundled to public/live-runner)
+cli/                  the codeautopsy-cli package
+scripts/live/         builds the E2B sandbox template
+```
+
+## 🧰 Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | start the dev server (bundles the live runner first) |
+| `npm run build` / `npm start` | production build and serve (also writes the sitemap) |
+| `npm run lint` | ESLint |
+| `npm run live:build` | bundle `live-runner/src` into `public/live-runner/` |
+| `npm run live:test` | test the Live X-ray instrumentation |
+| `npm run live:template` | build the E2B sandbox image |
+
+Husky and lint-staged run ESLint and Prettier on staged files when you commit.
 
 ---
 
-Built by [Sidhant Kumar](https://github.com/Sidhant0707) — CS student at GLBITM, Greater Noida.  
-[LinkedIn](https://linkedin.com/in/sidhant07) · [Live demo](https://codeautopsy-lyart.vercel.app)
+## 🩺 Troubleshooting
+
+| Symptom | Likely cause and fix |
+| --- | --- |
+| "Cerebras analysis is disabled" | set `USE_CEREBRAS_FOR_ANALYSIS=true` |
+| GitHub 401 / 403 errors | `GITHUB_TOKEN` is missing or expired. Add a working one, or a `GITHUB_FALLBACK_TOKEN`. |
+| Rate limited after 3 runs locally | you're signed out. Sign in, or set `AUTHOR_EMAIL` to your account's email. |
+| Analysis fails with `TOO_MANY_FILES` or `PAYLOAD_TOO_LARGE` | the repo is too big for one run. Try a smaller repo. |
+| Repo Chat says it has no context | `GEMINI_API_KEY` is missing, or the `codebase_embeddings` table doesn't exist |
+| Live X-ray never starts | `E2B_API_KEY` is missing, the daily run budget is used up, or `LIVE_PROVIDER=none` |
+| Private repo says "not found" | the GitHub App isn't installed on that repo, or your plan isn't Specialist |
+
+---
+
+## 🛠️ Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | Next.js 16 (App Router), React 19, Tailwind CSS 4, Framer Motion |
+| Graphs | React Flow, D3 (force, hierarchy), dagre, Mermaid |
+| 3D replay | three.js, React Three Fiber, drei |
+| AI | Groq (`gpt-oss-120b`, `gpt-oss-20b`), Gemini embeddings |
+| Data and auth | Supabase (Postgres), GitHub REST API |
+| Rate limiting | Upstash Redis |
+| Sandboxes | E2B |
+| Payments | Razorpay, Lemon Squeezy |
+| Hosting | Vercel |
+
+---
+
+## 🤝 Contributing
+
+Areas where help is most welcome:
+
+- more languages in the static analysis engine
+- more graph algorithms
+- new LLM providers
+- improvements to the visualisations
+
+1. Fork the repo and create a branch: `git checkout -b feat/my-change`.
+2. Make your change and run `npm run lint`.
+3. Open a pull request describing what changed and why.
+
+---
+
+## 📄 License
+
+MIT. See [`LICENSE`](./LICENSE).
+
+---
+
+<div align="center">
+
+Built by [Sidhant Kumar](https://github.com/Sidhant0707) · [LinkedIn](https://linkedin.com/in/sidhant07) · [Live demo](https://codeautopsy-lyart.vercel.app)
+
+</div>
