@@ -1,39 +1,58 @@
 name: CodeAutopsy Architecture Scan
 
+# pull_request_target runs in the context of the base repository, so the
+# GITHUB_TOKEN keeps its write permissions even when the PR comes from a fork.
+# (With plain `pull_request`, fork PRs always get a read-only token and
+# `gh pr comment` fails with "Resource not accessible by integration".)
+# This job never checks out or executes code from the PR; it only sends the
+# head commit SHA to the CodeAutopsy API and posts the returned comment.
 on:
-  pull_request:
-    types: [opened, synchronize]
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write # post the map comment on the PR
+  issues: write # PR conversation comments go through the issues API
 
 jobs:
   analyze-architecture:
     runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write # Required for posting comments to the PR
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Call CodeAutopsy Engine
         id: autopsy
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # 1. Hit your live Vercel API
-          RESPONSE=$(curl -s -X POST https://codeautopsy-lyart.vercel.app/api/github-action \
+          # 1. Hit the live CodeAutopsy API
+          PAYLOAD=$(jq -n --arg owner "$OWNER" --arg repo "$REPO" --arg sha "$COMMIT_SHA" \
+            '{owner: $owner, repo: $repo, commitSha: $sha}')
+          RESPONSE=$(curl -sS --fail-with-body -X POST https://codeautopsy-lyart.vercel.app/api/github-action \
             -H "Content-Type: application/json" \
-            -d "{\"owner\": \"${{ github.repository_owner }}\", \"repo\": \"${{ github.event.repository.name }}\", \"commitSha\": \"${{ github.event.pull_request.head.sha }}\"}")
+            -d "$PAYLOAD")
 
-          # 2. Extract the markdown snippet using jq
-          SNIPPET=$(echo "$RESPONSE" | jq -r '.markdownSnippet')
+          # 2. Extract the markdown snippet
+          SNIPPET=$(echo "$RESPONSE" | jq -r '.markdownSnippet // empty')
+          if [ -z "$SNIPPET" ]; then
+            echo "::error::CodeAutopsy API returned no markdownSnippet: $RESPONSE"
+            exit 1
+          fi
 
-          # 3. Save to GitHub Environment for the next step
+          # 3. Save it for the next step (random delimiter so the snippet can't end the block)
+          DELIM="SNIPPET_$(openssl rand -hex 16)"
           {
-            echo 'SNIPPET<<EOF'
+            echo "SNIPPET<<$DELIM"
             echo "$SNIPPET"
-            echo 'EOF'
-          } >> $GITHUB_ENV
+            echo "$DELIM"
+          } >> "$GITHUB_ENV"
 
       - name: Inject Interactive Map into PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          # 4. Use GitHub CLI to post the comment
-          gh pr comment ${{ github.event.pull_request.number }} --body "$SNIPPET"
+          # 4. Post the comment with the GitHub CLI
+          gh pr comment "$PR_NUMBER" --body "$SNIPPET"
