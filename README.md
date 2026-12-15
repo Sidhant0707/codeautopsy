@@ -23,7 +23,7 @@
 
 Opening a large, unfamiliar codebase usually means hours of clicking through files before you know where anything is. Reviewing a pull request without knowing what depends on the changed files is a guess.
 
-CodeAutopsy fixes both. Paste a GitHub URL (or upload a `.zip`) and within seconds you get:
+CodeAutopsy fixes both! Paste a GitHub URL (or upload a `.zip`) and within seconds you get:
 
 - a **map** of how every file depends on every other file,
 - the **risky spots**: files that would break many others, import cycles, dead code,
