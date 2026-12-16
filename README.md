@@ -269,7 +269,7 @@ Responses include `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-
 **You need:** Node.js 20 or later, npm, and free accounts on [Groq](https://console.groq.com), [Supabase](https://supabase.com) and [Upstash](https://upstash.com), plus a GitHub personal access token.
 
 ```bash
-git clone https://github.com/rahul48635/codeautopsy.git
+git clone https://github.com/Sidhant0707/codeautopsy.git
 cd codeautopsy
 npm install
 ```
