@@ -24,7 +24,7 @@
   const crypto = require("crypto");
   const { AsyncLocalStorage } = require("async_hooks");
   const Module = require("module");
-  const { pathToFileURL } = require("url");
+  const { pathToFileURL, fileURLToPath } = require("url");
 
   const HOME = __dirname;
   const ROOT = path.resolve(process.env.CA_REPO_ROOT || process.cwd());
@@ -432,6 +432,54 @@
     return origWrite.apply(this, arguments);
   };
 
+  // ── Create React App ───────────────────────────────────────────────────────
+  // react-scripts takes no build plugins, but it builds with its own webpack
+  // config, loaded in this process: add the tracing loader to it as it loads.
+  // The runner sets CA_CRA_WEBPACK (loader path and options) for CRA apps only.
+  if (process.env.CA_CRA_WEBPACK) {
+    let craOpts = null;
+    try { craOpts = JSON.parse(process.env.CA_CRA_WEBPACK); } catch (e) { craOpts = null; }
+    const CRA_CONFIG = /[\\/]react-scripts[\\/]config[\\/]webpack\.config(\.dev)?\.js$/;
+    const patchCra = (config) => {
+      if (!config || typeof config !== "object" || config.__caPatched) return config;
+      try {
+        config.module = config.module || {};
+        config.module.rules = config.module.rules || [];
+        config.module.rules.unshift({
+          test: /\.(c|m)?(j|t)sx?$/,
+          exclude: /[\\/](node_modules|\.codeautopsy)[\\/]/,
+          enforce: "pre",
+          use: [{ loader: craOpts.loaderPath, options: { repoRoot: craOpts.repoRoot, runtimeFile: craOpts.runtimeFile, transformPath: craOpts.transformPath } }],
+        });
+        // CRA refuses imports from outside src/; the tracing runtime sits beside the app.
+        if (config.resolve && Array.isArray(config.resolve.plugins)) {
+          config.resolve.plugins = config.resolve.plugins.filter((p) => !(p && p.constructor && p.constructor.name === "ModuleScopePlugin"));
+        }
+        Object.defineProperty(config, "__caPatched", { value: true });
+      } catch (e) { /* build without tracing */ }
+      return config;
+    };
+    if (craOpts && craOpts.loaderPath) {
+      const origLoad = Module._load;
+      Module._load = function (request, parent, isMain) {
+        const out = origLoad.apply(this, arguments);
+        if (!/webpack\.config/.test(String(request))) return out;
+        let file = "";
+        try { file = Module._resolveFilename(request, parent, isMain); } catch (e) { return out; }
+        if (!CRA_CONFIG.test(file)) return out;
+        if (typeof out === "function") {
+          // react-scripts 2.1+: a factory, configFactory("development").
+          if (out.__caWrapped) return out;
+          const wrapped = function () { return patchCra(out.apply(this, arguments)); };
+          Object.defineProperty(wrapped, "__caWrapped", { value: true });
+          if (require.cache[file]) require.cache[file].exports = wrapped;
+          return wrapped;
+        }
+        return patchCra(out); // react-scripts 1/2.0: the config object itself
+      };
+    }
+  }
+
   // ── Instrument project files loaded by Node itself ─────────────────────────
   let transform = null;
   function getTransform() {
@@ -453,7 +501,30 @@
     }
     return origCompile.call(this, content, filename);
   };
-  if (typeof Module.register === "function") {
+  // ES modules. In-thread hooks (Node 22.15+) where possible: hooks registered with
+  // Module.register run on a separate thread, and errors coming back from it (a
+  // missing optional module, say) are no longer native errors to the app. pnpm 11
+  // checks exactly that when it looks for an optional .pnpmfile.mjs, so every
+  // `pnpm run dev` failed with "Error during pnpmfile execution".
+  const instrumentEsm = (url, result) => {
+    if (!url.startsWith("file:") || result.source == null) return result;
+    if (result.format !== "module" && result.format !== "module-typescript") return result;
+    let file;
+    try { file = fileURLToPath(url); } catch (e) { return result; }
+    const tr = getTransform();
+    if (!tr || !tr.shouldInstrument(file, ROOT)) return result;
+    try {
+      const source = typeof result.source === "string" ? result.source : Buffer.from(result.source).toString("utf8");
+      const out = tr.transformCode(source, file, { repoRoot: ROOT, moduleKind: "esm" });
+      if (out) return { ...result, source: out.code };
+    } catch (e) { /* keep the original source */ }
+    return result;
+  };
+  if (typeof Module.registerHooks === "function") {
+    try {
+      Module.registerHooks({ load: (url, context, nextLoad) => instrumentEsm(url, nextLoad(url, context)) });
+    } catch (e) { /* ESM files run uninstrumented */ }
+  } else if (typeof Module.register === "function") {
     try {
       Module.register(pathToFileURL(path.join(HOME, "esm-hooks.mjs")).href, {
         data: { root: ROOT, transform: path.join(HOME, "transform.cjs") },

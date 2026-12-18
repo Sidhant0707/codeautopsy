@@ -6,8 +6,9 @@
 const fs = require("fs");
 const path = require("path");
 
-// Node versions the runner can switch to (downloaded from the npm registry).
-const NODE_MAJORS = [24, 22, 20, 18];
+// Node versions the runner can switch to (downloaded from the npm registry): the
+// even-numbered releases still in use. Add each new one as it ships (twenty asks for 26).
+const NODE_MAJORS = [26, 24, 22, 20, 18];
 const LTS_NAMES = { hydrogen: 18, iron: 20, jod: 22, krypton: 24 };
 
 function parse(v) {

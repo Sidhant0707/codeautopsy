@@ -34,6 +34,7 @@ test("checks versions against the ranges package.json files use", () => {
 
 test("moves to a newer Node only when the repo needs one", () => {
   assert.equal(pickNodeMajor("^24.15.0", "22.23.5"), 24);
+  assert.equal(pickNodeMajor("26.15.0", "22.23.5"), 26, "an .nvmrc pinning Node 26 (twenty)");
   assert.equal(pickNodeMajor(">=24", "20.19.0"), 24);
   assert.equal(pickNodeMajor(">=22.12", "20.19.0"), 22, "the closest newer one that fits");
   assert.equal(pickNodeMajor(">=18", "22.23.5"), null, "already fine");
