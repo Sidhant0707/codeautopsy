@@ -26,11 +26,18 @@ const SKIP_ANYWHERE = /(^|\/)(node_modules|\.next|\.nuxt|\.svelte-kit|\.output|\
 const SKIP_TOP = /^(dist|build|out|coverage|public|static)\//;
 const SKIP_FILE = /(\.d\.ts|\.(test|spec|stories|story)\.[cm]?[jt]sx?|\.ca-user\.[cm]?[jt]s)$/;
 const CONFIG_FILE = /(^|\/)[\w-]+\.config\.[cm]?[jt]s$/;
-const SKIP_TAGS = new Set([
-  "html", "head", "body", "script", "style", "title", "meta", "link", "noscript", "template", "base",
-  "path", "g", "circle", "rect", "line", "polyline", "polygon", "ellipse", "defs", "use", "stop",
-  "lineargradient", "radialgradient", "clippath", "mask", "symbol", "tspan", "pattern", "filter",
-]);
+// Elements that get a data-ca-src tag: real HTML elements people see and click,
+// plus custom elements (names with a dash). Only these, because lowercase JSX is
+// not always the DOM: React Three Fiber (<mesh>, <group>), react-pdf and other
+// renderers treat a dashed prop as a path ("data-ca-src" -> obj.data.ca.src) and crash.
+const HTML_TAGS = new Set(
+  (
+    "a abbr address article aside audio b bdi bdo blockquote button canvas caption cite code dd del details dfn dialog div dl dt " +
+    "em fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup i iframe img input ins kbd label legend li main mark " +
+    "menu meter nav ol optgroup option output p picture pre progress q ruby s samp search section select small span strong sub " +
+    "summary sup svg table tbody td textarea tfoot th thead time tr u ul var video"
+  ).split(" "),
+);
 const ROUTE_METHODS = new Set(["get", "post", "put", "patch", "delete", "all", "use", "options", "head"]);
 
 function toPosix(p) {
@@ -387,7 +394,7 @@ function transformCode(code, file, opts) {
         let tag = "";
         if (t.isJSXIdentifier(nameNode)) tag = nameNode.name;
         else if (t.isJSXMemberExpression(nameNode) && t.isJSXIdentifier(nameNode.object) && /^(motion|m)$/.test(nameNode.object.name)) tag = nameNode.property.name;
-        if (!tag || !/^[a-z]/.test(tag) || SKIP_TAGS.has(tag.toLowerCase())) return;
+        if (!tag || !(HTML_TAGS.has(tag) || /^[a-z][\w.]*-[\w.-]*$/.test(tag))) return;
         const attrs = path.node.attributes;
         for (const a of attrs) {
           if (t.isJSXAttribute(a) && a.name && a.name.name === "data-ca-src") return;
@@ -410,7 +417,8 @@ function transformCode(code, file, opts) {
   const preamble = [];
   if (opts.runtimeFile) {
     let spec = toPosix(require("path").relative(require("path").dirname(filePosix), toPosix(opts.runtimeFile)));
-    if (!spec.startsWith(".")) spec = "./" + spec;
+    // ".codeautopsy/rt.js" (a file next to the folder) starts with a dot but is a package name to bundlers.
+    if (!spec.startsWith("./") && !spec.startsWith("../")) spec = "./" + spec;
     preamble.push(
       kind === "esm"
         ? t.importDeclaration([], t.stringLiteral(spec))
@@ -448,66 +456,6 @@ function transformCode(code, file, opts) {
     return null;
   }
   return { code: out.code + "\n/*" + MARK + "*/", map: out.map || null, functions: meta.length, elements };
-}
-
-/**
- * Strips TypeScript syntax so a config file (e.g. next.config.ts) can be loaded
- * by plain Node. Returns null for TypeScript that has runtime meaning (enums,
- * namespaces, parameter properties).
- */
-function stripTypes(code, file) {
-  let ast;
-  try {
-    ast = parser.parse(code, { sourceType: "module", plugins: ["typescript", "decorators-legacy", "importAttributes"], sourceFilename: file });
-  } catch (err) {
-    return null;
-  }
-  let unsupported = false;
-  const TYPE_KEYS = ["typeAnnotation", "returnType", "typeParameters", "typeArguments", "superTypeParameters"];
-  try {
-    traverse(ast, {
-      enter(path) {
-        const n = path.node;
-        if (t.isTSEnumDeclaration(n) || (t.isTSModuleDeclaration(n) && !n.declare) || t.isTSParameterProperty(n)) {
-          unsupported = true;
-          path.stop();
-          return;
-        }
-        if (
-          t.isTSInterfaceDeclaration(n) || t.isTSTypeAliasDeclaration(n) || t.isTSDeclareFunction(n) ||
-          (t.isTSModuleDeclaration(n) && n.declare) || (t.isVariableDeclaration(n) && n.declare) ||
-          (t.isClassDeclaration(n) && n.declare) ||
-          (t.isImportDeclaration(n) && (n.importKind === "type" || (n.specifiers.length > 0 && n.specifiers.every((s) => s.importKind === "type")))) ||
-          ((t.isExportNamedDeclaration(n) || t.isExportAllDeclaration(n)) && n.exportKind === "type")
-        ) {
-          path.remove();
-          return;
-        }
-        if (t.isImportDeclaration(n)) n.specifiers = n.specifiers.filter((s) => s.importKind !== "type");
-        if (t.isExportNamedDeclaration(n) && n.specifiers) n.specifiers = n.specifiers.filter((s) => s.exportKind !== "type");
-        if (t.isTSAsExpression(n) || t.isTSSatisfiesExpression(n) || t.isTSNonNullExpression(n) || t.isTSTypeAssertion(n) || t.isTSInstantiationExpression(n)) {
-          path.replaceWith(n.expression);
-          return;
-        }
-        for (const key of TYPE_KEYS) if (n[key]) n[key] = null;
-        if (n.implements) n.implements = null;
-        if (n.optional && (t.isIdentifier(n) || t.isPattern(n))) n.optional = false;
-        if (n.definite) n.definite = false;
-        if ("accessibility" in n) n.accessibility = null;
-        if (n.readonly) n.readonly = false;
-        if (n.abstract) n.abstract = false;
-        if ((t.isClassProperty(n) || t.isClassMethod(n)) && n.declare) path.remove();
-      },
-    });
-  } catch (err) {
-    return null;
-  }
-  if (unsupported) return null;
-  try {
-    return generate(ast, { retainLines: true, jsescOption: { minimal: true } }, code).code;
-  } catch (err) {
-    return null;
-  }
 }
 
 /**
@@ -646,4 +594,4 @@ function codeOnly(text, file) {
   return out.join("");
 }
 
-module.exports = { transformCode, shouldInstrument, relPath, stripTypes, codeOnly, MARK };
+module.exports = { transformCode, shouldInstrument, relPath, codeOnly, MARK };

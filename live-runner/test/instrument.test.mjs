@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 
 const require = createRequire(import.meta.url);
-const { transformCode, shouldInstrument, stripTypes } = require("../src/instrument.cjs");
+const { transformCode, shouldInstrument } = require("../src/instrument.cjs");
 const { patch } = require("../src/next-wrap.cjs");
 
 const ROOT = "/repo";
@@ -165,15 +165,36 @@ test("only instruments the project's own source files", () => {
   assert.equal(transformCode("this is not ( valid", "/repo/a.js", { repoRoot: ROOT }), null);
 });
 
-test("stripTypes turns next.config.ts into plain JavaScript", () => {
-  const js = stripTypes(
-    'import type { NextConfig } from "next";\nimport { x, type Y } from "./y";\ninterface A { a: string }\nconst c: NextConfig = { a: x as string, b: x! } satisfies NextConfig;\nexport default c;\n',
-    "next.config.ts",
+test("a file beside the runtime folder imports it as a relative path", () => {
+  // middleware.ts / instrumentation.ts at the app root: ".codeautopsy/rt.js" would be read as a package name.
+  const out = transformCode("export function middleware() { return 1; }\n", "/repo/middleware.ts", { repoRoot: ROOT, runtimeFile: "/repo/.codeautopsy/rt.js" });
+  assert.match(out.code, /import "\.\/\.codeautopsy\/rt\.js"/);
+  const nested = transformCode("export function f() { return 1; }\n", "/repo/src/lib/f.ts", { repoRoot: ROOT, runtimeFile: "/repo/.codeautopsy/rt.js" });
+  assert.match(nested.code, /import "\.\.\/\.\.\/\.codeautopsy\/rt\.js"/);
+});
+
+test("tags HTML and custom elements only, never other renderers' elements", () => {
+  const src = `export function Scene() {
+  return (
+    <div>
+      <motion.button>go</motion.button>
+      <my-widget />
+      <svg><path d="M0 0" /></svg>
+      <Canvas>
+        <mesh>
+          <boxGeometry />
+          <meshStandardMaterial color="hotpink" />
+        </mesh>
+        <group />
+      </Canvas>
+    </div>
   );
-  assert.ok(js);
-  assert.ok(!/NextConfig|interface|satisfies| as |!/.test(js.replace(/\/\/.*$/gm, "")), js);
-  assert.match(js, /import \{ x \} from "\.\/y"/);
-  assert.equal(stripTypes("enum E { A }", "x.ts"), null);
+}
+`;
+  const out = transformCode(src, "/repo/src/scene.jsx", { repoRoot: ROOT });
+  for (const tag of ["div", "motion.button", "my-widget", "svg"]) assert.match(out.code, new RegExp(`<${tag.replace(".", "\\.")} data-ca-src=`), tag);
+  // React Three Fiber reads "data-ca-src" as the path data.ca.src on a three.js object and crashes.
+  for (const tag of ["mesh", "boxGeometry", "meshStandardMaterial", "group", "path", "Canvas"]) assert.doesNotMatch(out.code, new RegExp(`<${tag} data-ca-src=`), tag);
 });
 
 test("next wrapper adds the loader and keeps iframe-blocking headers out", async () => {

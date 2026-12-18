@@ -13,7 +13,8 @@
     "postbuild": "next-sitemap",
     "live:build": "node live-runner/build.mjs",
     "live:test": "node --test \"live-runner/test/*.test.mjs\"",
-    "live:template": "node scripts/live/build-e2b-template.mjs"
+    "live:template": "node scripts/live/build-e2b-template.mjs",
+    "live:bench": "node scripts/live/bench.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.65",
