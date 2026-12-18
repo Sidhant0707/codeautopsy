@@ -314,8 +314,10 @@ function run(cmd, args, { cwd, env: extraEnv, label, timeoutMs, onLine } = {}) {
     child.stdout.on("data", onData);
     child.stderr.on("data", onData);
     let timer = null;
+    let timedOut = false;
     if (timeoutMs) {
       timer = setTimeout(() => {
+        timedOut = true;
         log(`Timed out after ${Math.round(timeoutMs / 1000)} s`, label);
         killTree(child);
       }, timeoutMs);
@@ -323,16 +325,20 @@ function run(cmd, args, { cwd, env: extraEnv, label, timeoutMs, onLine } = {}) {
     child.on("error", (err) => {
       log(`${cmd}: ${err.message}`, label);
     });
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       if (timer) clearTimeout(timer);
       children.delete(child);
-      resolve({ code: code ?? -1, tail });
+      resolve({ code: code ?? -1, signal, timedOut, tail });
     });
   });
 }
 
 function startProcess(name, cmd, args, { cwd, env: extraEnv }) {
-  const child = spawn(cmd, args, { cwd, env: extraEnv, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  // INIT_CWD is where a package manager was run from; npm, pnpm and yarn set it for
+  // every script. Apps started straight from their binary (next, vite) need it too:
+  // Contentlayer looks for its config there, and without it searched /home/user.
+  const env = { ...extraEnv, INIT_CWD: cwd };
+  const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   children.add(child);
   const tail = [];
   // The caller sets handle.app; the exit handler uses it rather than looking the
@@ -431,9 +437,17 @@ async function reusePort(previous, preferred) {
   return pickPort(preferred);
 }
 
-function httpProbe(port, timeoutMs = 4000) {
+/**
+ * Asks the app on `port` for "/". Tries IPv4 then IPv6 loopback: a dev server
+ * told to listen on "localhost" (Astro by default) may be on ::1 only.
+ */
+async function httpProbe(port, timeoutMs = 4000) {
+  return (await httpProbeHost("127.0.0.1", port, timeoutMs)) || (await httpProbeHost("::1", port, Math.min(timeoutMs, 4000)));
+}
+
+function httpProbeHost(host, port, timeoutMs) {
   return new Promise((resolve) => {
-    const req = http.request({ host: "127.0.0.1", port, path: "/", method: "GET", timeout: timeoutMs, headers: { accept: "text/html" } }, (res) => {
+    const req = http.request({ host, port, path: "/", method: "GET", timeout: timeoutMs, headers: { accept: "text/html" } }, (res) => {
       const type = String(res.headers["content-type"] || "");
       res.resume();
       resolve({ status: res.statusCode || 0, html: type.includes("text/html") });
@@ -483,7 +497,14 @@ async function getCode() {
   const res = await fetch(TARBALL, { headers, redirect: "follow" });
   githubToken = "";
   if (!res.ok || !res.body) throw new Error(`Downloading the repository failed (HTTP ${res.status}).`);
-  const tar = spawn("tar", ["-xzf", "-", "--strip-components=1", "-C", WORK], { stdio: ["pipe", "ignore", "pipe"] });
+  const bytes = await unpack(res, WORK, 300 * 1024 * 1024);
+  log(`Downloaded ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+  await fetchSubmodules();
+}
+
+/** Streams a .tar.gz response into `dest`, dropping its top folder. Returns the bytes read. */
+async function unpack(res, dest, maxBytes) {
+  const tar = spawn("tar", ["-xzf", "-", "--strip-components=1", "-C", dest], { stdio: ["pipe", "ignore", "pipe"] });
   let bytes = 0;
   let tarErr = "";
   tar.stderr.on("data", (d) => (tarErr += d));
@@ -491,8 +512,8 @@ async function getCode() {
   await new Promise((resolve, reject) => {
     body.on("data", (chunk) => {
       bytes += chunk.length;
-      if (bytes > 300 * 1024 * 1024) {
-        body.destroy(new Error("The repository archive is larger than 300 MB."));
+      if (bytes > maxBytes) {
+        body.destroy(new Error(`The repository archive is larger than ${Math.round(maxBytes / 1024 / 1024)} MB.`));
         tar.kill();
       }
     });
@@ -500,7 +521,53 @@ async function getCode() {
     tar.on("close", (code) => (code === 0 ? resolve() : reject(new Error("Could not unpack the repository. " + tarErr.slice(0, 300)))));
     body.pipe(tar.stdin);
   });
-  log(`Downloaded ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+  return bytes;
+}
+
+/**
+ * GitHub's archives leave git submodules out: their folders arrive empty, and an
+ * app that imports from one fails ("Failed to resolve import ../realworld/...").
+ * Public GitHub submodules are fetched at the commit the repo pins. The pinned
+ * commit comes from GitHub's contents API (public repos need no token).
+ */
+async function fetchSubmodules() {
+  let text;
+  try {
+    text = await fsp.readFile(path.join(WORK, ".gitmodules"), "utf8");
+  } catch {
+    return;
+  }
+  const repoInfo = /^https:\/\/(?:codeload\.github\.com|api\.github\.com\/repos)\/([^/]+)\/([^/]+)\/(?:tar\.gz|tarball|legacy\.tar\.gz)\/([^?]+)/.exec(TARBALL);
+  const subs = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*\[submodule\b/.test(line)) subs.push({});
+    const m = /^\s*(path|url)\s*=\s*(.+?)\s*$/.exec(line);
+    if (m && subs.length) subs[subs.length - 1][m[1]] = m[2];
+  }
+  const headers = { "user-agent": "CodeAutopsy-Live", accept: "application/vnd.github+json" };
+  for (const sm of subs.slice(0, 10)) {
+    if (!sm.path) continue;
+    const dest = path.resolve(WORK, sm.path);
+    if (!dest.startsWith(WORK + path.sep)) continue;
+    try {
+      if (!repoInfo) throw new Error("the repository isn't on GitHub");
+      const [, owner, repo, ref] = repoInfo;
+      const encoded = sm.path.split("/").map(encodeURIComponent).join("/");
+      const metaRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${encoded}?ref=${encodeURIComponent(decodeURIComponent(ref))}`, { headers });
+      if (!metaRes.ok) throw new Error(`GitHub answered HTTP ${metaRes.status}`);
+      const meta = await metaRes.json();
+      if (meta.type !== "submodule" || !meta.sha) continue;
+      const gh = /github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(meta.submodule_git_url || sm.url || "");
+      if (!gh) throw new Error("only GitHub submodules can be fetched");
+      const res = await fetch(`https://codeload.github.com/${gh[1]}/${gh[2]}/tar.gz/${meta.sha}`, { headers: { "user-agent": "CodeAutopsy-Live" }, redirect: "follow" });
+      if (!res.ok || !res.body) throw new Error(`downloading it failed (HTTP ${res.status})`);
+      await fsp.mkdir(dest, { recursive: true });
+      await unpack(res, dest, 200 * 1024 * 1024);
+      log(`Fetched the git submodule ${sm.path} (${gh[1]}/${gh[2]})`);
+    } catch (err) {
+      note(`Couldn't fetch the git submodule ${sm.path}: ${err.message}. Files from it will be missing.`);
+    }
+  }
 }
 
 // ── 2. Work out what to run ───────────────────────────────────────────────────
@@ -538,6 +605,9 @@ function classify(p) {
   // with the apps in its folders, and `next dev` there exits with "no pages or app directory".
   if (d.next) return ["app", "pages", "src/app", "src/pages"].some((r) => exists(path.join(p.dir, r))) ? "next" : null;
   if (d["react-scripts"]) return "cra";
+  // Frameworks whose dev servers ignore PORT/HOST and need flags (see FRAMEWORK_DEV).
+  if (d.astro) return "astro";
+  if (d.nuxt || d.nuxi) return "nuxt";
   if (d.vite && ["vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.mts", "vite.config.cjs", "vite.config.cts"].some((f) => exists(path.join(p.dir, f)))) return "vite";
   if (d.vite && /\bvite\b/.test(scripts.dev || scripts.start || "")) return "vite";
   if (SERVER_DEPS.some((n) => d[n]) && (scripts.dev || scripts.start || p.pkg.main)) return "node-server";
@@ -572,7 +642,7 @@ async function makePlan() {
   const workspaces = !!(rootPkg && (rootPkg.pkg.workspaces || exists(path.join(WORK, "pnpm-workspace.yaml"))));
   for (const p of pkgs) p.kind = classify(p);
 
-  const frontends = pkgs.filter((p) => p.kind === "next" || p.kind === "vite" || p.kind === "cra").sort((a, b) => rank(a) - rank(b));
+  const frontends = pkgs.filter((p) => ["next", "vite", "cra", "astro", "nuxt"].includes(p.kind)).sort((a, b) => rank(a) - rank(b));
   const frontend = frontends[0] || null;
   const backends = pkgs
     .filter((p) => p.kind === "node-server" && p !== frontend && !SIDE_PACKAGE.test(p.rel))
@@ -685,7 +755,19 @@ async function useRequestedNode(plan) {
   note(`Running on Node ${major}, as the repo asks (${req.range} in ${req.from}).`);
 }
 
-function installEnv() {
+// pnpm 10+ skips dependencies' build scripts (esbuild, sharp, Tailwind's oxide)
+// unless each is approved, and pnpm 11+ fails the install over it. In a throwaway
+// sandbox they run, as npm and Yarn run them. Before `pnpm run`, pnpm 10+ also
+// re-checks the install; the runner installed already. pnpm 11+ reads pnpm_config_*,
+// which npm ignores. pnpm 10 reads npm_config_*, which npm 11 warns about (and its
+// next major rejects), so those go to pnpm projects only.
+function pnpmEnv(pm) {
+  const env = { pnpm_config_dangerously_allow_all_builds: "true", pnpm_config_verify_deps_before_run: "false" };
+  if (pm === "pnpm") Object.assign(env, { npm_config_dangerously_allow_all_builds: "true", npm_config_verify_deps_before_run: "false" });
+  return env;
+}
+
+function installEnv(pm) {
   const e = { ...process.env };
   for (const k of Object.keys(e)) if (k.startsWith("CA_")) delete e[k];
   return {
@@ -705,21 +787,37 @@ function installEnv() {
     npm_config_update_notifier: "false",
     npm_config_fund: "false",
     npm_config_audit: "false",
+    ...pnpmEnv(pm),
     NODE_OPTIONS: "",
   };
 }
 
 async function installIn(dir, pm) {
   const label = "install" + (dir === WORK ? "" : ":" + path.relative(WORK, dir));
-  const e = installEnv();
+  const e = installEnv(pm);
   const opts = { cwd: dir, env: e, label, timeoutMs: INSTALL_TIMEOUT_MS };
   let r;
+  let first = null; // the first attempt, when a retry follows: its error says more than the retry's
   if (pm === "pnpm") {
     r = await run("corepack", ["pnpm", "install", "--no-frozen-lockfile"], opts);
-    if (r.code !== 0) r = await run("npx", ["-y", "pnpm@9", "install", "--no-frozen-lockfile"], opts);
+    if (r.code !== 0 && !r.timedOut) {
+      first = r;
+      r = await run("npx", ["-y", "pnpm@9", "install", "--no-frozen-lockfile"], opts);
+    }
   } else if (pm === "yarn") {
     r = await run("corepack", ["yarn", "install"], opts);
-    if (r.code !== 0) r = await run("npx", ["-y", "yarn@1", "install", "--non-interactive", "--ignore-engines"], opts);
+    if (r.code !== 0 && !r.timedOut) {
+      first = r;
+      if (isYarnBerry(dir)) {
+        // Yarn 2+: the usual failure is a dependency's build step (a postinstall that
+        // needs a database or a key). Install without builds; the app's own steps,
+        // such as prisma generate, run afterwards. (Yarn 1 flags mean nothing here.)
+        log("Retrying without dependency build steps (--mode=skip-build)", label);
+        r = await run("corepack", ["yarn", "install", "--mode=skip-build"], opts);
+      } else {
+        r = await run("npx", ["-y", "yarn@1", "install", "--non-interactive", "--ignore-engines"], opts);
+      }
+    }
   } else if (pm === "bun") {
     r = await run("npx", ["-y", "bun", "install"], opts);
     if (r.code !== 0) r = await run("npm", ["install", "--no-audit", "--no-fund", "--loglevel=error"], opts);
@@ -730,7 +828,31 @@ async function installIn(dir, pm) {
       r = await run("npm", ["install", "--no-audit", "--no-fund", "--loglevel=error", "--legacy-peer-deps"], opts);
     }
   }
-  if (r.code !== 0) throw new Error(`Installing dependencies failed in ${path.relative(WORK, dir) || "the repo root"}: ${r.tail.slice(-3).join(" | ").slice(0, 400)}`);
+  if (r.code !== 0) {
+    const where = path.relative(WORK, dir) || "the repo root";
+    if (r.timedOut) throw new Error(`Installing dependencies in ${where} took longer than ${Math.round(INSTALL_TIMEOUT_MS / 60000)} minutes.`);
+    if (r.signal === "SIGKILL" || r.code === 137) throw new Error(`Installing dependencies in ${where} was killed by the system, most likely for running out of memory.`);
+    throw new Error(`Installing dependencies failed in ${where}: ${installError(first || r)}`);
+  }
+}
+
+/** The lines of a failed install that say why, rather than its last lines (often a summary or a retry's warnings). */
+function installError(r) {
+  const why = r.tail.filter((l) => /\b(YN0001|YN0009|YN0018|YN0028|YN0035|ERR_PNPM_\w+|ERESOLVE|ENOENT|EACCES|gyp ERR!|error)\b|ERR!/i.test(l) && !/YN0050|deprecated/i.test(l));
+  return (why.length ? why.slice(0, 3) : r.tail.slice(-3)).join(" | ").replace(/\s+/g, " ").slice(0, 400);
+}
+
+function isYarnBerry(dir) {
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (exists(path.join(d, ".yarnrc.yml"))) return true;
+    if (d === WORK || d === path.dirname(d)) break;
+  }
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(WORK, "package.json"), "utf8"));
+    return /^yarn@([2-9]|\d{2,})\./.test(pkg.packageManager || "");
+  } catch {
+    return false;
+  }
 }
 
 async function afterInstall(plan) {
@@ -940,7 +1062,10 @@ async function wrapViteConfig(app, port) {
     const userName = "vite.config.ca-user" + ext;
     await fsp.rename(path.join(app.dir, found), path.join(app.dir, userName));
     userImport = `import * as userMod from "./${userName}";\nconst userConfig = userMod.default ?? userMod;`;
-    target = path.join(app.dir, found);
+    // Always plain JavaScript: a vite.config.ts the project's type checker covers
+    // (vite-plugin-checker shows errors in the page) would flag the wrapper's untyped
+    // code and its import from outside the repo. Vite bundles the TypeScript it imports.
+    target = path.join(app.dir, "vite.config.mjs");
   }
   app.viteWrap = { userImport, target };
   await fsp.writeFile(
@@ -994,12 +1119,13 @@ async function wrapNextConfig(app, nextMajor) {
 }
 
 // ── 5. Start ──────────────────────────────────────────────────────────────────
-function appEnv(svc, extra) {
+function appEnv(svc, extra, pm) {
   const e = { ...process.env };
   delete e.CA_GITHUB_TOKEN;
   const preload = path.join(HERE, "node-preload.cjs");
   return {
     ...e,
+    ...pnpmEnv(pm),
     ...userEnv,
     ...extra,
     CA_SERVICE: svc,
@@ -1012,6 +1138,26 @@ function appEnv(svc, extra) {
     FORCE_COLOR: "0",
     NODE_ENV: "development",
   };
+}
+
+const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"];
+
+/**
+ * The package manager for a folder: a folder with its own lockfile is its own
+ * project (a MERN repo's frontend with a package-lock.json under a pnpm root).
+ * Its scripts run with the same one that installed it: pnpm 10+ re-installs
+ * before `pnpm run` in a folder npm installed, and two copies of a package
+ * (ESLint's React plugin, here) then break the build.
+ */
+function pmFor(plan, dir) {
+  if (dir === WORK || !LOCKFILES.some((f) => exists(path.join(dir, f)))) return plan.pm;
+  let pkg = {};
+  try {
+    pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+  } catch {
+    /* keep {} */
+  }
+  return detectPackageManager(dir, pkg);
 }
 
 function scriptCommand(pm, script) {
@@ -1053,11 +1199,11 @@ async function startApps(plan) {
     const script = backendScript(b.pkg.scripts || {}, plan.frontend);
     const name = "api" + (plan.backends.length > 1 ? ":" + path.basename(b.dir) : "");
     let cmd;
-    if (script) cmd = scriptCommand(plan.pm, script);
+    if (script) cmd = scriptCommand(pmFor(plan, b.dir), script);
     else if (b.pkg.main) cmd = ["node", [b.pkg.main]];
     else continue;
     const before = listeningPorts();
-    const proc = startProcess(name, cmd[0], cmd[1], { cwd: b.dir, env: appEnv(name, runtimeExtra(b.dir)) });
+    const proc = startProcess(name, cmd[0], cmd[1], { cwd: b.dir, env: appEnv(name, runtimeExtra(b.dir), pmFor(plan, b.dir)) });
     const app = { name, kind: "node-server", rel: b.rel, command: [cmd[0], ...cmd[1]].join(" "), status: "starting", proc, before };
     proc.app = app;
     state.apps.push(app);
@@ -1106,26 +1252,45 @@ async function startApps(plan) {
       const args = ["dev", "-H", "0.0.0.0", "-p", String(port)];
       if (nextHasWebpackFlag(fe.dir, major)) args.push("--webpack");
       cmd = bin ? [bin, args] : ["npx", ["--no-install", "next", ...args]];
+    } else if (FRAMEWORK_DEV[fe.kind]) {
+      // Started with their own CLI and flags: Astro and Nuxt ignore PORT/HOST, and
+      // Astro listens on localhost only (IPv6 ::1 on recent Node), out of the preview's reach.
+      const fw = FRAMEWORK_DEV[fe.kind];
+      port = await reusePort(fe.lastPort, fw.port);
+      // Wrapped once; the port is a CLI flag, so a restart reuses the wrapper.
+      if (!fe.fwWrapped) {
+        fe.fwWrapped = true;
+        await wrapFrameworkConfig(fe, fw).catch((err) => note(`Couldn't add tracing to the ${fw.name} config (${err.message}); the app runs without it.`));
+      }
+      const bin = binPath(fe.dir, fw.bin);
+      const args = ["dev", "--host", "0.0.0.0", "--port", String(port)];
+      cmd = bin ? [bin, args] : ["npx", ["--no-install", fw.bin, ...args]];
+      extra.PORT = String(port);
     } else if (fe.kind === "vite") {
       port = await reusePort(fe.lastPort, 5173);
       await wrapViteConfig(fe, port);
       const bin = binPath(fe.dir, "vite");
       const devScript = scripts.dev || "";
       if (bin && (/^\s*vite(\s|$)/.test(devScript) || !devScript)) cmd = [bin, ["--host", "0.0.0.0", "--port", String(port), "--strictPort"]];
-      else cmd = scriptCommand(plan.pm, scripts.dev ? "dev" : "start");
+      else cmd = scriptCommand(pmFor(plan, fe.dir), scripts.dev ? "dev" : "start");
       extra.PORT = String(port);
     } else {
       port = await reusePort(fe.lastPort, 3000);
       Object.assign(extra, { PORT: String(port), HOST: "0.0.0.0", DANGEROUSLY_DISABLE_HOST_CHECK: "true" });
       if (ON_E2B) extra.WDS_SOCKET_PORT = "443";
-      cmd = scriptCommand(plan.pm, scripts.start ? "start" : "dev");
-      if (!fe.craNoted) note("Create React App can't load extra build plugins, so only server-side calls are traced for this app.");
-      fe.craNoted = true;
+      cmd = scriptCommand(pmFor(plan, fe.dir), scripts.start ? "start" : "dev");
+      // Picked up by node-preload.cjs inside react-scripts, which adds the tracing loader to CRA's webpack config.
+      extra.CA_CRA_WEBPACK = JSON.stringify({
+        loaderPath: path.join(HERE, "webpack-loader.cjs"),
+        repoRoot: WORK,
+        runtimeFile: fe.runtimeFile,
+        transformPath: path.join(HERE, "transform.cjs"),
+      });
     }
     fe.lastPort = port;
     // Ports already in use, so a frontend that picks its own port can be found (see waitForFrontend).
     const before = listeningPorts();
-    const proc = startProcess("web", cmd[0], cmd[1], { cwd: fe.dir, env: appEnv("web", extra) });
+    const proc = startProcess("web", cmd[0], cmd[1], { cwd: fe.dir, env: appEnv("web", extra, pmFor(plan, fe.dir)) });
     const app = { name: "web", kind: fe.kind, rel: fe.rel, command: [path.basename(cmd[0]), ...cmd[1]].join(" "), status: "starting", proc, port, before, frontend: true };
     proc.app = app;
     state.apps.push(app);
@@ -1142,13 +1307,44 @@ async function startApps(plan) {
   const scripts = g.pkg.scripts || {};
   const port = await reusePort(g.lastPort, 3000);
   g.lastPort = port;
-  const cmd = scriptCommand(plan.pm, scripts.dev ? "dev" : "start");
+  const cmd = scriptCommand(pmFor(plan, g.dir), scripts.dev ? "dev" : "start");
   const before = listeningPorts();
-  const proc = startProcess("web", cmd[0], cmd[1], { cwd: g.dir, env: appEnv("web", { ...runtimeExtra(g.dir), PORT: String(port), HOST: "0.0.0.0" }) });
+  const proc = startProcess("web", cmd[0], cmd[1], { cwd: g.dir, env: appEnv("web", { ...runtimeExtra(g.dir), PORT: String(port), HOST: "0.0.0.0" }, pmFor(plan, g.dir)) });
   const app = { name: "web", kind: "script", rel: g.rel, command: [cmd[0], ...cmd[1]].join(" "), status: "starting", proc, before, frontend: true };
   proc.app = app;
   state.apps.push(app);
   return app;
+}
+
+const FRAMEWORK_DEV = {
+  astro: { name: "Astro", bin: "astro", port: 4321, config: "astro.config", exts: [".mjs", ".ts", ".mts", ".js", ".cjs", ".cts"] },
+  nuxt: { name: "Nuxt", bin: "nuxt", port: 3000, config: "nuxt.config", exts: [".ts", ".js", ".mjs", ".mts", ".cjs", ".cts"] },
+};
+
+/**
+ * Astro and Nuxt: the user's config moves aside and a wrapper adds the Vite plugin
+ * under `vite` (vite-plugin.mjs wrapFramework). Both load their config through
+ * their own bundler (Vite, jiti), so the wrapper can import a TypeScript config.
+ */
+async function wrapFrameworkConfig(app, fw) {
+  const found = fw.exts.map((x) => fw.config + x).find((n) => exists(path.join(app.dir, n)));
+  let userImport = "const userConfig = {};";
+  if (found) {
+    const userName = `${fw.config}.ca-user${path.extname(found)}`;
+    await fsp.rename(path.join(app.dir, found), path.join(app.dir, userName));
+    userImport = `import * as userMod from "./${userName}";\nconst userConfig = userMod.default ?? userMod;`;
+  }
+  const opts = {
+    repoRoot: WORK,
+    runtimeFile: app.runtimeFile,
+    transformPath: path.join(HERE, "transform.cjs"),
+    publicHttps: ON_E2B && PUBLIC_HTTPS,
+  };
+  const pluginPath = path.join(HERE, "vite-plugin.mjs");
+  await fsp.writeFile(
+    path.join(app.dir, fw.config + ".mjs"),
+    `// Written by CodeAutopsy Live: loads the original config and adds tracing.\n${userImport}\nimport ca from ${JSON.stringify(pluginPath)};\nexport default ca.wrapFramework(userConfig, ${JSON.stringify(opts)});\n`,
+  );
 }
 
 // A script that starts several processes, e.g. "concurrently \"npm run server\" \"npm run client\"".
@@ -1183,19 +1379,24 @@ async function waitForFrontend(app) {
   const check = () => {
     if (relaunchRequested || stopping) throw new Superseded("superseded");
   };
-  // Find the port (known for Next/Vite/CRA; detected for scripts).
+  // Find the port (known for Next/Vite/CRA; detected for scripts). A dev script can
+  // open several: Remix's dev server (3001) sits beside the app (3000), a websocket
+  // or HMR server beside the page server. A page that loads (2xx/3xx HTML) wins at
+  // once; an HTML error page only after a while, in case the real one is still coming.
+  const startedAt = Date.now();
   while (!app.port && Date.now() < deadline) {
     check();
     if (hasExited(app.proc.child)) break;
     const fresh = freshPorts(app.before);
+    let best = null;
     for (const p of fresh) {
       const probe = await httpProbe(p);
-      if (probe && probe.html) {
-        app.port = p;
-        break;
-      }
+      const score = !probe ? 0 : probe.html && probe.status < 400 ? 3 : probe.html ? 2 : 1;
+      if (score && (!best || score > best.score)) best = { port: p, score };
+      if (score === 3) break;
     }
-    if (!app.port && fresh.length && Date.now() > deadline - START_TIMEOUT_MS / 2) app.port = fresh[0];
+    if (best && (best.score === 3 || (best.score === 2 && Date.now() - startedAt > 20000))) app.port = best.port;
+    if (!app.port && fresh.length && Date.now() > deadline - START_TIMEOUT_MS / 2) app.port = best ? best.port : fresh[0];
     await sleep(1000);
   }
   if (!app.port) throw new Error(`The app didn't start listening on a port. Last output: ${app.proc.tail.slice(-3).join(" | ").slice(0, 400)}`);
@@ -1348,11 +1549,7 @@ async function main() {
 
     await useRequestedNode(plan);
     setStage("installing", `Installing dependencies with ${plan.pm}`);
-    for (const dir of plan.installDirs) {
-      // A folder with its own lockfile is its own project: install it with its own package manager.
-      const own = dir !== WORK && ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"].some((f) => exists(path.join(dir, f)));
-      await installIn(dir, own ? detectPackageManager(dir, (await readJson(path.join(dir, "package.json"))) || {}) : plan.pm);
-    }
+    for (const dir of plan.installDirs) await installIn(dir, pmFor(plan, dir));
     await afterInstall(plan);
 
     setStage("instrumenting", "Adding tracing to the app");

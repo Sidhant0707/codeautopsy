@@ -163,7 +163,7 @@ Want this on every PR automatically? See the [GitHub App](#9-private-repositorie
 
 No account for it? **Watch a recorded demo** plays a saved session.
 
-**Supported:** Next.js, Vite (React; in Vue and Svelte only the `.js`/`.ts` code is traced), Create React App, and Node servers (Express, Fastify, Koa, Hono, NestJS, Hapi…) in JS or TS, with npm, pnpm, yarn or bun. Postgres, MySQL, Redis and MongoDB queries are recognised.
+**Supported:** Next.js, Vite (React; in Vue and Svelte only the `.js`/`.ts` code is traced), Astro and Nuxt (their `.js`/`.ts` code, in the browser and on the server), Create React App, and Node servers (Express, Fastify, Koa, Hono, NestJS, Hapi…) in JS or TS, with npm, pnpm, yarn (1 and 2+) or bun. Git submodules are fetched at the commit the repo pins. Postgres, MySQL, Redis and MongoDB queries are recognised.
 
 ### 9. Private repositories
 

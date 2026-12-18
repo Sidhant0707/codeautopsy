@@ -138,9 +138,13 @@ async function cloneRepo(repo, ref) {
   const dir = path.join(CACHE, repo.replace("/", "__") + (ref ? "@" + ref.replace(/[^\w.-]/g, "_") : ""));
   if (!fs.existsSync(path.join(dir, ".git"))) {
     await fsp.mkdir(CACHE, { recursive: true });
-    const args = ["clone", "--depth", "1", "--quiet", ...(ref ? ["--branch", ref] : []), `https://github.com/${repo}.git`, dir];
+    // Submodules too, as the sandbox runner fetches them.
+    const args = ["clone", "--depth", "1", "--quiet", "--recurse-submodules", "--shallow-submodules", ...(ref ? ["--branch", ref] : []), `https://github.com/${repo}.git`, dir];
     const r = spawnSync("git", args, { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
     if (r.status !== 0) throw new Error(`git clone failed: ${(r.stderr || "").trim().slice(0, 200)}`);
+  } else if (fs.existsSync(path.join(dir, ".gitmodules"))) {
+    // A clone cached before submodules were fetched.
+    spawnSync("git", ["-C", dir, "submodule", "update", "--init", "--depth", "1", "--quiet"], { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   }
   const sha = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
   return { dir, sha };
@@ -324,12 +328,35 @@ async function checkPage(url, browserKit, watch) {
     const info = await page
       .evaluate(() => {
         const next = document.querySelector("nextjs-portal");
-        const nextDialog = !!(next && next.shadowRoot && next.shadowRoot.querySelector("[data-nextjs-dialog], [data-nextjs-dialog-overlay], [data-nextjs-error-overlay]"));
-        const vite = !!document.querySelector("vite-error-overlay");
+        // Error dialogs only (labelled nextjs__container_errors_label, …_build_error_label, …).
+        // Next 16 opens a notice that the installed version has a security fix in the same
+        // dialog, with the same label id: that one is marked data-nextjs-vulnerability-label.
+        const nextLabel = next && next.shadowRoot && next.shadowRoot.querySelector('[id^="nextjs__container_"][id$="_label"]:not([data-nextjs-vulnerability-label])');
+        const nextDialog = nextLabel ? nextLabel.closest("[data-nextjs-dialog]") || nextLabel.parentElement : null;
+        const viteEl = document.querySelector("vite-error-overlay");
+        // CRA (webpack-dev-server) shows build errors in an iframe of its own.
+        const craFrame = [...document.querySelectorAll("iframe")].find((f) => /webpack-dev-server-client-overlay|react-error-overlay/.test(f.id + " " + (f.src || "")));
+        const overlayEl = nextDialog || (viteEl && viteEl.shadowRoot) || null;
+        let overlayText = overlayEl ? String(overlayEl.textContent || "") : "";
+        if (!overlayText && craFrame) {
+          try {
+            overlayText = craFrame.contentDocument ? craFrame.contentDocument.body.innerText : "";
+          } catch {
+            overlayText = "(error overlay)";
+          }
+        }
         const text = (document.body && document.body.innerText) || "";
-        return { overlay: nextDialog || vite, textLength: text.trim().length, title: document.title };
+        return {
+          overlay: !!(nextDialog || viteEl || craFrame),
+          overlayText: overlayText.replace(/\s+/g, " ").trim().slice(0, 400),
+          textLength: text.trim().length,
+          title: document.title,
+          // rt.js only loads when an instrumented file imports it. Its events go to the
+          // CodeAutopsy page that embeds the app, so this is the browser-side signal.
+          browserTraced: !!(window.__CA && window.__CA.real),
+        };
       })
-      .catch(() => ({ overlay: false, textLength: 0, title: "" }));
+      .catch(() => ({ overlay: false, overlayText: "", textLength: 0, title: "", browserTraced: false }));
     return { status, ...info, pageErrors: pageErrors.slice(0, 5), spansOnLoad: watch.seen.spans - spansBefore, browser: true };
   } finally {
     await browser.close();
@@ -399,7 +426,8 @@ async function benchOne(item, slot, browserKit) {
     if (result.ready && st.frontend && st.frontend.url) result.page = await checkPage(st.frontend.url, browserKit, watch);
     result.stages = watch.seen.stages;
     result.spans = watch.seen.spans;
-    result.traced = watch.seen.spans > 0;
+    // Server spans reach the collector; browser tracing shows as the runtime loaded in the page.
+    result.traced = watch.seen.spans > 0 || !!(result.page && result.page.browserTraced);
     result.logTail = watch.seen.logTail.slice(-60);
     result.blockedLine = watch.seen.blocked;
   } catch (err) {
@@ -436,7 +464,7 @@ function summary(results) {
   lines.push("", "| Repo | Outcome | Kind | PM | Ready in | Traced | Missing settings | Reason |", "| --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const r of results) {
     const kind = r.frontend ? `${r.frontend.kind}${r.frontend.rel ? " (" + r.frontend.rel + ")" : ""}` : "";
-    const reason = (r.outcome === "ok" ? "" : r.runError || r.error || (r.page ? `HTTP ${r.page.status}${r.page.overlay ? ", error overlay" : ""}${r.page.pageErrors[0] ? ", " + r.page.pageErrors[0] : ""}` : ""))
+    const reason = (r.outcome === "ok" ? "" : r.runError || r.error || (r.page ? `HTTP ${r.page.status}${r.page.overlay ? ", error overlay" + (r.page.overlayText ? ": " + r.page.overlayText : "") : ""}${r.page.pageErrors[0] ? ", " + r.page.pageErrors[0] : ""}` : ""))
       .replace(/\|/g, "/")
       .replace(/\s+/g, " ")
       .slice(0, 160);
