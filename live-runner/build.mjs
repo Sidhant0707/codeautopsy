@@ -25,7 +25,7 @@ await build({
   outfile: path.join(out, "transform.cjs"),
 });
 
-const copied = ["rt.js", "node-preload.cjs", "esm-hooks.mjs", "vite-plugin.mjs", "webpack-loader.cjs", "next-wrap.cjs", "runner.mjs"];
+const copied = ["rt.js", "node-preload.cjs", "esm-hooks.mjs", "vite-plugin.mjs", "webpack-loader.cjs", "next-wrap.cjs", "node-version.cjs", "runner.mjs"];
 for (const file of copied) await fs.copyFile(path.join(src, file), path.join(out, file));
 
 const files = {};

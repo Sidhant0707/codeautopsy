@@ -41,12 +41,12 @@ Most "AI code analysis" tools paste the repo into an LLM and hope for the best. 
 
 <img src="./docs/assets/pipeline.svg" alt="The four analysis layers: repo parser, static analysis, structured AI, infrastructure" width="100%" />
 
-| Layer | What it does | Where in the code |
-| --- | --- | --- |
-| **1. Repo parser** | Downloads the repo at its latest commit in one tarball request (falls back to per-file fetches). Skips `node_modules`, build output, lock files and binaries. Detects entry points from framework conventions (Next.js, Remix, SvelteKit, Python) and `package.json`. | `lib/fetcher.ts`, `lib/file-filter.ts`, `lib/entry-points.ts` |
+| Layer                  | What it does                                                                                                                                                                                                                                                                                         | Where in the code                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **1. Repo parser**     | Downloads the repo at its latest commit in one tarball request (falls back to per-file fetches). Skips `node_modules`, build output, lock files and binaries. Detects entry points from framework conventions (Next.js, Remix, SvelteKit, Python) and `package.json`.                                | `lib/fetcher.ts`, `lib/file-filter.ts`, `lib/entry-points.ts`          |
 | **2. Static analysis** | Extracts static imports, dynamic `import()`, `require()` and Python imports. Resolves `tsconfig`/`jsconfig` path aliases (including `extends` and monorepo packages). Runs **Tarjan** (articulation points, cycles), **Brandes** (betweenness centrality) and **PageRank** on the graph. No AI here. | `lib/dependency-graph.ts`, `lib/resolve-aliases.ts`, `lib/algorithms/` |
-| **3. Structured AI** | Sends only the top-ranked files to the LLM, so nothing gets "lost in the middle". The answer must match a typed JSON schema. PR diffs are scanned for secrets locally first, and if any are found the risk is forced to HIGH whatever the AI says. | `lib/cerebras.ts` (Groq client), `lib/ai/groq.ts` |
-| **4. Infrastructure** | Caches results in Supabase keyed by `repo + commit SHA + analysis version`, so a second look is instant. Upstash Redis enforces daily limits. | `lib/analysis-cache.ts`, `lib/ratelimit.ts` |
+| **3. Structured AI**   | Sends only the top-ranked files to the LLM, so nothing gets "lost in the middle". The answer must match a typed JSON schema. PR diffs are scanned for secrets locally first, and if any are found the risk is forced to HIGH whatever the AI says.                                                   | `lib/cerebras.ts` (Groq client), `lib/ai/groq.ts`                      |
+| **4. Infrastructure**  | Caches results in Supabase keyed by `repo + commit SHA + analysis version`, so a second look is instant. Upstash Redis enforces daily limits.                                                                                                                                                        | `lib/analysis-cache.ts`, `lib/ratelimit.ts`                            |
 
 ---
 
@@ -59,6 +59,7 @@ Every analysis opens on the **Analyze** page, which has seven tabs. The sections
 **What it does:** runs the full pipeline above on a public GitHub repo (or a private one, see [Private repos](#9-private-repositories)), or on a `.zip` of your own code.
 
 **How to use it:**
+
 1. Open the home page.
 2. Paste a repo URL such as `https://github.com/facebook/react` into the box and press **Enter**.
 3. Wait a few seconds while the loading screen shows each stage.
@@ -73,6 +74,7 @@ To analyze code that isn't on GitHub, drop a **`.zip`** onto the upload area ins
 **What it does:** an AI-written onboarding guide covering what the project does, its main entry points, how the key files relate, and where to start reading. It also shows the repo's health score and grade.
 
 **How to use it:**
+
 1. Open the **Read Docs** tab (it is the default).
 2. Read the overview from top to bottom.
 3. Use **Export** to download the report as Markdown, or **Share** to copy a link.
@@ -81,13 +83,14 @@ To analyze code that isn't on GitHub, drop a **`.zip`** onto the upload area ins
 
 **What it does:** an interactive picture of the codebase, in three views:
 
-| View | Shows | Good for |
-| --- | --- | --- |
-| **Dependency Flow** | files as nodes, imports as arrows | seeing what depends on what |
-| **Folder Structure** | the directory tree | finding your way around |
-| **Codebase Weight** | a treemap sized by file size | spotting huge files |
+| View                 | Shows                             | Good for                    |
+| -------------------- | --------------------------------- | --------------------------- |
+| **Dependency Flow**  | files as nodes, imports as arrows | seeing what depends on what |
+| **Folder Structure** | the directory tree                | finding your way around     |
+| **Codebase Weight**  | a treemap sized by file size      | spotting huge files         |
 
 **How to use it:**
+
 1. Open the **Blueprint Map** tab and pick a view at the top.
 2. Scroll to zoom and drag to pan.
 3. In the risk and insight panels, click an item to highlight it on the graph.
@@ -102,6 +105,7 @@ To analyze code that isn't on GitHub, drop a **`.zip`** onto the upload area ins
 - **Orphaned code:** files nothing imports.
 
 **How to use it:**
+
 1. Open the **Risk Radar** tab.
 2. Start with the items marked most severe.
 3. Signed-in Specialist users can press **Generate test** on a risky file to get a starter unit test for it.
@@ -115,10 +119,12 @@ To analyze code that isn't on GitHub, drop a **`.zip`** onto the upload area ins
 ### 6. Diagnostic Engine (Code Doctor)
 
 **What it does:** two things in one tab.
+
 - **Static checks** from a control-flow graph: unreachable code after `return`/`throw`, `async` functions with `await` but no `try/catch`, and `while(true)` loops with no `break`.
 - **Code Doctor:** paste a stack trace or error message and it finds the files involved, follows their imports and explains the likely cause.
 
 **How to use Code Doctor:**
+
 1. Open the **Diagnostic Engine** tab.
 2. Paste the error, for example `TypeError: Cannot read properties of undefined…`.
 3. Press analyze. You get the suspect files, a highlighted diagram of the path, and fix suggestions.
@@ -131,6 +137,7 @@ To analyze code that isn't on GitHub, drop a **`.zip`** onto the upload area ins
 **What it does:** predicts what a pull request can break before you merge it: the files that import the changed files (up to 3 levels deep), the pages and API routes they reach, and any secrets in the added lines.
 
 **How to use it:**
+
 1. Open the **PR Impact** tab, or go to `/pr-scan`.
 2. Paste a PR URL such as `https://github.com/owner/repo/pull/1`.
 3. Read the blast radius list and the risk level.
@@ -146,6 +153,7 @@ Want this on every PR automatically? See the [GitHub App](#9-private-repositorie
 <img src="./docs/assets/live-xray.svg" alt="Live X-ray: a click on Add todo travels through onClick, addTodo, POST /todos, the route handler and an INSERT query" width="100%" />
 
 **How to use it:**
+
 1. Open the **Live X-ray** tab and press **Run this repo**. Installing and starting the app takes a minute or two.
 2. Use the app in the embedded browser window.
 3. Watch each click appear in the feed, then open it to replay it in 3D.
@@ -162,6 +170,7 @@ No account for it? **Watch a recorded demo** plays a saved session.
 **What it does:** reads private repos through the **CodeAutopsy GitHub App**, which gets read-only access to only the repos you choose. The same app posts the blast-radius comment on pull requests.
 
 **How to use it:**
+
 1. Sign in and upgrade to **Specialist**.
 2. Install the GitHub App on the repos you want (the app prompts you with a link).
 3. Analyze the private repo's URL as usual.
@@ -210,6 +219,7 @@ export CODEAUTOPSY_API_KEY=cak_your_key_here
 **What it does:** the same analysis over HTTP, for scripts and CI.
 
 **How to use it:**
+
 1. While signed in, create a key with `POST /api/keys` (optional body: `{"label": "CI"}`). The key is shown once, so copy it. There is no page for this yet.
 2. Call the API:
 
@@ -227,6 +237,7 @@ Responses include `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-
 **What it does:** keeps an architecture map in your README up to date on every push.
 
 **How to use it:**
+
 1. Add these two markers where the map should go in your README:
 
    ```html
@@ -255,12 +266,12 @@ Responses include `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-
 
 ### Plans at a glance
 
-| | Signed out | Free account | Specialist ($2/mo) |
-| --- | :---: | :---: | :---: |
-| Analyses per day | 3 | 10 | 100 |
-| Private repos | – | – | ✅ |
-| Test generation | – | – | ✅ |
-| Live X-ray runs per day | – | 1 | 10 |
+|                         | Signed out | Free account | Specialist ($2/mo) |
+| ----------------------- | :--------: | :----------: | :----------------: |
+| Analyses per day        |     3      |      10      |        100         |
+| Private repos           |     –      |      –       |         ✅         |
+| Test generation         |     –      |      –       |         ✅         |
+| Live X-ray runs per day |     –      |      1       |         10         |
 
 ---
 
@@ -299,17 +310,17 @@ npm run dev
 
 The app expects these Supabase tables. There are no migration files in the repo yet, so create them in the Supabase SQL editor:
 
-| Table | Used for |
-| --- | --- |
-| `analyses` | cached analysis results |
-| `profiles` | user plan (`plan_tier`) |
-| `subscriptions` | payment subscriptions |
-| `api_keys` | hashed REST API keys |
-| `ai_usage` | AI usage tracking |
-| `pr_analyses` | PR Impact results |
+| Table                              | Used for                     |
+| ---------------------------------- | ---------------------------- |
+| `analyses`                         | cached analysis results      |
+| `profiles`                         | user plan (`plan_tier`)      |
+| `subscriptions`                    | payment subscriptions        |
+| `api_keys`                         | hashed REST API keys         |
+| `ai_usage`                         | AI usage tracking            |
+| `pr_analyses`                      | PR Impact results            |
 | `debug_analyses`, `debug_feedback` | Code Doctor runs and ratings |
-| `codebase_embeddings` | Repo Chat embeddings |
-| `razorpay_event_log` | processed payment webhooks |
+| `codebase_embeddings`              | Repo Chat embeddings         |
+| `razorpay_event_log`               | processed payment webhooks   |
 
 ---
 
@@ -320,26 +331,26 @@ All environment variables the code reads, grouped by feature. Only the **Core** 
 <details open>
 <summary><b>Core (required)</b></summary>
 
-| Variable | What it's for |
-| --- | --- |
-| `GITHUB_TOKEN` | GitHub API reads for public repos |
-| `GITHUB_FALLBACK_TOKEN` | optional second token, used when the first one is rejected |
-| `GROQ_API_KEY` | AI analysis, chat, Code Doctor |
-| `USE_CEREBRAS_FOR_ANALYSIS` | set to `true` to enable AI analysis |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase client and auth |
-| `SUPABASE_SERVICE_KEY` | server-side writes (cache, webhooks) |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | rate limiting |
+| Variable                                                    | What it's for                                              |
+| ----------------------------------------------------------- | ---------------------------------------------------------- |
+| `GITHUB_TOKEN`                                              | GitHub API reads for public repos                          |
+| `GITHUB_FALLBACK_TOKEN`                                     | optional second token, used when the first one is rejected |
+| `GROQ_API_KEY`                                              | AI analysis, chat, Code Doctor                             |
+| `USE_CEREBRAS_FOR_ANALYSIS`                                 | set to `true` to enable AI analysis                        |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase client and auth                                   |
+| `SUPABASE_SERVICE_KEY`                                      | server-side writes (cache, webhooks)                       |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`        | rate limiting                                              |
 
 </details>
 
 <details>
 <summary><b>AI models and chat</b></summary>
 
-| Variable | Default | What it's for |
-| --- | --- | --- |
-| `GROQ_MODEL_PRIMARY` | `openai/gpt-oss-120b` | main analysis model |
-| `GROQ_MODEL_FAST` | `openai/gpt-oss-20b` | fast model (chat on free plan) |
-| `GEMINI_API_KEY` | – | embeddings for Repo Chat |
+| Variable                       | Default                            | What it's for                       |
+| ------------------------------ | ---------------------------------- | ----------------------------------- |
+| `GROQ_MODEL_PRIMARY`           | `openai/gpt-oss-120b`              | main analysis model                 |
+| `GROQ_MODEL_FAST`              | `openai/gpt-oss-20b`               | fast model (chat on free plan)      |
+| `GEMINI_API_KEY`               | –                                  | embeddings for Repo Chat            |
 | `INGEST_URL`, `INGEST_API_KEY` | `http://localhost:3000/api/ingest` | optional LLM tracing with `0xtrace` |
 
 </details>
@@ -347,16 +358,17 @@ All environment variables the code reads, grouped by feature. Only the **Core** 
 <details>
 <summary><b>GitHub App (private repos and PR comments)</b></summary>
 
-| Variable | What it's for |
-| --- | --- |
-| `GITHUB_APP_ID` | the app's ID |
-| `GITHUB_APP_PRIVATE_KEY` | the whole `.pem` file (real newlines or `\n` both work) |
-| `GITHUB_APP_WEBHOOK_SECRET` | verifies webhooks (`GITHUB_WEBHOOK_SECRET` also accepted) |
-| `NEXT_PUBLIC_GITHUB_APP_SLUG` | from `https://github.com/apps/<slug>` |
-| `NEXT_PUBLIC_SITE_URL` | base URL used in PR comment links |
-| `STORE_PRIVATE_ANALYSES` | `true` to cache private analyses too. Only enable after checking row-level security on `analyses`. |
+| Variable                      | What it's for                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| `GITHUB_APP_ID`               | the app's ID                                                                                       |
+| `GITHUB_APP_PRIVATE_KEY`      | the whole `.pem` file (real newlines or `\n` both work)                                            |
+| `GITHUB_APP_WEBHOOK_SECRET`   | verifies webhooks (`GITHUB_WEBHOOK_SECRET` also accepted)                                          |
+| `NEXT_PUBLIC_GITHUB_APP_SLUG` | from `https://github.com/apps/<slug>`                                                              |
+| `NEXT_PUBLIC_SITE_URL`        | base URL used in PR comment links                                                                  |
+| `STORE_PRIVATE_ANALYSES`      | `true` to cache private analyses too. Only enable after checking row-level security on `analyses`. |
 
 **Setting up the app (once, free):**
+
 1. GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**.
 2. Homepage URL: your site. Webhook URL: `https://<your-site>/api/webhooks/github`. Webhook secret: `openssl rand -hex 32`.
 3. Repository permissions: **Contents** read-only, **Metadata** read-only, **Pull requests** read and write.
@@ -369,19 +381,21 @@ All environment variables the code reads, grouped by feature. Only the **Core** 
 <details>
 <summary><b>Live X-ray (E2B sandboxes)</b></summary>
 
-| Variable | Default | What it's for |
-| --- | --- | --- |
-| `E2B_API_KEY` | – | turns on Live X-ray |
-| `LIVE_PROVIDER` | E2B | `none` turns it off; `local` runs on your machine (dev only, trusted repos only) |
-| `LIVE_E2B_TEMPLATE` | `codeautopsy-live` | sandbox image name |
-| `LIVE_E2B_CPUS`, `LIVE_E2B_MEMORY_MB` | `2`, `4096` | template size for `npm run live:template` |
-| `LIVE_RUNS_PER_DAY_FREE` | `1` | runs per free user per day (`0` = Specialist only) |
-| `LIVE_RUNS_PER_DAY_PRO` | `10` | runs per Specialist user per day |
-| `LIVE_RUNS_PER_DAY_FREE_TOTAL` | `100` | site-wide cap on free runs, to limit spend |
-| `LIVE_MAX_SESSION_MS_FREE` / `_PRO` | 10 min / 30 min | session length cap |
-| `LIVE_IDLE_TIMEOUT_MS` | 10 min | stop when the page stops checking in |
+| Variable                              | Default            | What it's for                                                                    |
+| ------------------------------------- | ------------------ | -------------------------------------------------------------------------------- |
+| `E2B_API_KEY`                         | –                  | turns on Live X-ray                                                              |
+| `LIVE_PROVIDER`                       | E2B                | `none` turns it off; `local` runs on your machine (dev only, trusted repos only) |
+| `LIVE_E2B_TEMPLATE`                   | `codeautopsy-live` | sandbox image name                                                               |
+| `LIVE_E2B_CPUS`, `LIVE_E2B_MEMORY_MB` | `2`, `4096`        | template size for `npm run live:template`                                        |
+| `LIVE_RUNS_PER_DAY_FREE`              | `1`                | runs per free user per day (`0` = Specialist only)                               |
+| `LIVE_RUNS_PER_DAY_PRO`               | `10`               | runs per Specialist user per day                                                 |
+| `LIVE_RUNS_PER_DAY_FREE_TOTAL`        | `100`              | site-wide cap on free runs, to limit spend                                       |
+| `LIVE_MAX_SESSION_MS_FREE` / `_PRO`   | 10 min / 30 min    | session length cap                                                               |
+| `LIVE_IDLE_TIMEOUT_MS`                | 10 min             | stop when the page stops checking in                                             |
 
 **Setup:** create a free E2B account, put `E2B_API_KEY` in `.env.local`, run `npm run live:template` once to build the image, then add the key to your host and redeploy. E2B bills per second while a sandbox runs.
+
+**Checking how many repos boot:** `npm run live:bench -- --e2b` runs the runner on about 40 public repos of different kinds and reports, for each, whether it installed, started, served a working page and sent traces, with the reason when it didn't. Run it after changing `live-runner/src` to see the effect.
 
 **Security:** GitHub tokens never enter the sandbox, `.env` files are never served as source, the app runs in a sandboxed iframe, and every request to the event stream needs the session's token.
 
@@ -390,13 +404,13 @@ All environment variables the code reads, grouped by feature. Only the **Core** 
 <details>
 <summary><b>Payments and admin</b></summary>
 
-| Variable | What it's for |
-| --- | --- |
-| `NEXT_PUBLIC_RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay checkout |
-| `RAZORPAY_PLAN_ID` | the Specialist subscription plan |
-| `RAZORPAY_WEBHOOK_SECRET` | verifies Razorpay webhooks |
-| `LEMONSQUEEZY_WEBHOOK_SECRET` | verifies Lemon Squeezy webhooks |
-| `AUTHOR_EMAIL` | this account skips rate limits |
+| Variable                                             | What it's for                    |
+| ---------------------------------------------------- | -------------------------------- |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay checkout                |
+| `RAZORPAY_PLAN_ID`                                   | the Specialist subscription plan |
+| `RAZORPAY_WEBHOOK_SECRET`                            | verifies Razorpay webhooks       |
+| `LEMONSQUEEZY_WEBHOOK_SECRET`                        | verifies Lemon Squeezy webhooks  |
+| `AUTHOR_EMAIL`                                       | this account skips rate limits   |
 
 </details>
 
@@ -429,14 +443,15 @@ scripts/live/         builds the E2B sandbox template
 
 ## 🧰 Scripts
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | start the dev server (bundles the live runner first) |
-| `npm run build` / `npm start` | production build and serve (also writes the sitemap) |
-| `npm run lint` | ESLint |
-| `npm run live:build` | bundle `live-runner/src` into `public/live-runner/` |
-| `npm run live:test` | test the Live X-ray instrumentation |
-| `npm run live:template` | build the E2B sandbox image |
+| Command                       | What it does                                                                                                                                                                                                                                                                                          |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                 | start the dev server (bundles the live runner first)                                                                                                                                                                                                                                                  |
+| `npm run build` / `npm start` | production build and serve (also writes the sitemap)                                                                                                                                                                                                                                                  |
+| `npm run lint`                | ESLint                                                                                                                                                                                                                                                                                                |
+| `npm run live:build`          | bundle `live-runner/src` into `public/live-runner/`                                                                                                                                                                                                                                                   |
+| `npm run live:test`           | test the Live X-ray instrumentation                                                                                                                                                                                                                                                                   |
+| `npm run live:template`       | build the E2B sandbox image                                                                                                                                                                                                                                                                           |
+| `npm run live:bench -- --e2b` | boot benchmark: runs Live X-ray on the public repos in `scripts/live/bench-repos.json` (one E2B sandbox each, about $1–2 a run) and writes a table of which ones start, work and get traced. `--local` runs them on this machine instead (Linux only, like the sandbox); `--only owner/repo` runs one |
 
 Husky and lint-staged run ESLint and Prettier on staged files when you commit.
 
@@ -444,31 +459,31 @@ Husky and lint-staged run ESLint and Prettier on staged files when you commit.
 
 ## 🩺 Troubleshooting
 
-| Symptom | Likely cause and fix |
-| --- | --- |
-| "Cerebras analysis is disabled" | set `USE_CEREBRAS_FOR_ANALYSIS=true` |
-| GitHub 401 / 403 errors | `GITHUB_TOKEN` is missing or expired. Add a working one, or a `GITHUB_FALLBACK_TOKEN`. |
-| Rate limited after 3 runs locally | you're signed out. Sign in, or set `AUTHOR_EMAIL` to your account's email. |
-| Analysis fails with `TOO_MANY_FILES` or `PAYLOAD_TOO_LARGE` | the repo is too big for one run. Try a smaller repo. |
-| Repo Chat says it has no context | `GEMINI_API_KEY` is missing, or the `codebase_embeddings` table doesn't exist |
-| Live X-ray never starts | `E2B_API_KEY` is missing, the daily run budget is used up, or `LIVE_PROVIDER=none` |
-| Private repo says "not found" | the GitHub App isn't installed on that repo, or your plan isn't Specialist |
+| Symptom                                                     | Likely cause and fix                                                                   |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| "Cerebras analysis is disabled"                             | set `USE_CEREBRAS_FOR_ANALYSIS=true`                                                   |
+| GitHub 401 / 403 errors                                     | `GITHUB_TOKEN` is missing or expired. Add a working one, or a `GITHUB_FALLBACK_TOKEN`. |
+| Rate limited after 3 runs locally                           | you're signed out. Sign in, or set `AUTHOR_EMAIL` to your account's email.             |
+| Analysis fails with `TOO_MANY_FILES` or `PAYLOAD_TOO_LARGE` | the repo is too big for one run. Try a smaller repo.                                   |
+| Repo Chat says it has no context                            | `GEMINI_API_KEY` is missing, or the `codebase_embeddings` table doesn't exist          |
+| Live X-ray never starts                                     | `E2B_API_KEY` is missing, the daily run budget is used up, or `LIVE_PROVIDER=none`     |
+| Private repo says "not found"                               | the GitHub App isn't installed on that repo, or your plan isn't Specialist             |
 
 ---
 
 ## 🛠️ Tech stack
 
-| Layer | Technology |
-| --- | --- |
-| Frontend | Next.js 16 (App Router), React 19, Tailwind CSS 4, Framer Motion |
-| Graphs | React Flow, D3 (force, hierarchy), dagre, Mermaid |
-| 3D replay | three.js, React Three Fiber, drei |
-| AI | Groq (`gpt-oss-120b`, `gpt-oss-20b`), Gemini embeddings |
-| Data and auth | Supabase (Postgres), GitHub REST API |
-| Rate limiting | Upstash Redis |
-| Sandboxes | E2B |
-| Payments | Razorpay, Lemon Squeezy |
-| Hosting | Vercel |
+| Layer         | Technology                                                       |
+| ------------- | ---------------------------------------------------------------- |
+| Frontend      | Next.js 16 (App Router), React 19, Tailwind CSS 4, Framer Motion |
+| Graphs        | React Flow, D3 (force, hierarchy), dagre, Mermaid                |
+| 3D replay     | three.js, React Three Fiber, drei                                |
+| AI            | Groq (`gpt-oss-120b`, `gpt-oss-20b`), Gemini embeddings          |
+| Data and auth | Supabase (Postgres), GitHub REST API                             |
+| Rate limiting | Upstash Redis                                                    |
+| Sandboxes     | E2B                                                              |
+| Payments      | Razorpay, Lemon Squeezy                                          |
+| Hosting       | Vercel                                                           |
 
 ---
 

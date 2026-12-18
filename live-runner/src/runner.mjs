@@ -534,7 +534,9 @@ async function findPackages(root) {
 function classify(p) {
   const d = deps(p.pkg);
   const scripts = (p.pkg && p.pkg.scripts) || {};
-  if (d.next) return "next";
+  // A Next.js app has routes. A monorepo root often lists `next` only to share it
+  // with the apps in its folders, and `next dev` there exits with "no pages or app directory".
+  if (d.next) return ["app", "pages", "src/app", "src/pages"].some((r) => exists(path.join(p.dir, r))) ? "next" : null;
   if (d["react-scripts"]) return "cra";
   if (d.vite && ["vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.mts", "vite.config.cjs", "vite.config.cts"].some((f) => exists(path.join(p.dir, f)))) return "vite";
   if (d.vite && /\bvite\b/.test(scripts.dev || scripts.start || "")) return "vite";
@@ -589,15 +591,100 @@ async function makePlan() {
     if (dir && !installDirs.includes(dir)) installDirs.push(dir);
   };
   if (workspaces || (rootPkg && Object.keys(deps(rootPkg.pkg)).length)) addInstall(WORK);
-  if (!workspaces) {
-    if (frontend) addInstall(frontend.dir);
-    for (const b of backends) addInstall(b.dir);
-    if (generic) addInstall(generic.dir);
+  // A workspace install at the root covers its members only. An app outside the
+  // workspace (its own lockfile, or a folder the workspace doesn't list) installs on its own.
+  const globs = workspaces ? await workspaceGlobs(rootPkg) : [];
+  for (const p of [frontend, ...backends, generic]) {
+    if (p && !(workspaces && inWorkspace(p.rel, globs))) addInstall(p.dir);
   }
   return { pm, workspaces, rootPkg, frontend, backends, generic, installDirs: installDirs.slice(0, 4), packages: pkgs };
 }
 
+/** The package globs a workspace root lists (package.json "workspaces" and pnpm-workspace.yaml). */
+async function workspaceGlobs(rootPkg) {
+  const globs = [];
+  const ws = rootPkg && rootPkg.pkg.workspaces;
+  if (Array.isArray(ws)) globs.push(...ws);
+  else if (ws && Array.isArray(ws.packages)) globs.push(...ws.packages);
+  try {
+    const yaml = await fsp.readFile(path.join(WORK, "pnpm-workspace.yaml"), "utf8");
+    let inPackages = false;
+    for (const line of yaml.split(/\r?\n/)) {
+      if (/^packages\s*:/.test(line)) inPackages = true;
+      else if (/^\S/.test(line)) inPackages = false;
+      else if (inPackages) {
+        const m = /^\s*-\s*["']?([^"'#]+?)["']?\s*(#.*)?$/.exec(line);
+        if (m) globs.push(m[1]);
+      }
+    }
+  } catch {
+    /* no pnpm-workspace.yaml */
+  }
+  return globs.filter((g) => typeof g === "string");
+}
+
+function inWorkspace(rel, globs) {
+  if (rel === "") return true;
+  let member = false;
+  for (const g of globs) {
+    const neg = g.startsWith("!");
+    const pat = (neg ? g.slice(1) : g).replace(/^\.\//, "").replace(/\/+$/, "");
+    const re = new RegExp(
+      "^" +
+        pat
+          .split("/")
+          .map((seg) => (seg === "**" ? ".*" : seg.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")))
+          .join("/") +
+        "$",
+    );
+    if (re.test(rel)) member = !neg;
+  }
+  return member;
+}
+
 // ── 3. Install ────────────────────────────────────────────────────────────────
+/**
+ * Runs the repo on a newer Node.js when it needs one (devEngines, .nvmrc,
+ * .node-version or engines), e.g. a repo that needs Node 24, where npm refuses to
+ * install on Node 22. Never an older one (see pickNodeMajor). The version comes
+ * from the npm registry's "node" package and goes first on PATH, so npm, the
+ * package managers and the apps all use it.
+ */
+async function useRequestedNode(plan) {
+  let nv;
+  try {
+    nv = require(path.join(HERE, "node-version.cjs"));
+  } catch {
+    return;
+  }
+  let req = null;
+  for (const dir of [WORK, plan.frontend && plan.frontend.dir]) if (dir && !req) req = nv.requestedNode(dir);
+  if (!req) return;
+  const current = process.versions.node;
+  const major = nv.pickNodeMajor(req.range, current);
+  if (!major) {
+    if (!nv.satisfies(current, req.range)) log(`The repo asks for Node ${req.range} (${req.from}); running it on Node ${current}.`);
+    return;
+  }
+  const home = path.join(os.homedir(), ".codeautopsy-node", String(major));
+  const bin = path.join(home, "node_modules", ".bin");
+  if (!exists(path.join(bin, "node"))) {
+    setStage("installing", `Getting Node ${major}, which the repo asks for`);
+    const r = await run("npm", ["install", "--no-save", "--no-audit", "--no-fund", "--loglevel=error", "--prefix", home, `node@${major}`], {
+      cwd: WORK,
+      env: installEnv(),
+      label: "node",
+      timeoutMs: 180000,
+    });
+    if (r.code !== 0 || !exists(path.join(bin, "node"))) {
+      note(`Couldn't get Node ${major}, which the repo asks for (${req.from}), so it runs on Node ${current}.`);
+      return;
+    }
+  }
+  process.env.PATH = `${bin}${path.delimiter}${process.env.PATH || ""}`;
+  note(`Running on Node ${major}, as the repo asks (${req.range} in ${req.from}).`);
+}
+
 function installEnv() {
   const e = { ...process.env };
   for (const k of Object.keys(e)) if (k.startsWith("CA_")) delete e[k];
@@ -650,9 +737,18 @@ async function afterInstall(plan) {
   // Prisma clients have to be generated before the app can import them.
   for (const p of plan.packages) {
     const d = deps(p.pkg);
-    if ((d.prisma || d["@prisma/client"]) && exists(path.join(p.dir, "prisma", "schema.prisma"))) {
+    if (!(d.prisma || d["@prisma/client"])) continue;
+    // Where the schema is: package.json "prisma.schema", or the usual places (a folder for multi-file schemas).
+    const configured = p.pkg.prisma && typeof p.pkg.prisma.schema === "string" ? p.pkg.prisma.schema : null;
+    const schema = [configured, "prisma/schema.prisma", "prisma/schema", "src/prisma/schema.prisma", "schema.prisma"].find((f) => f && exists(path.join(p.dir, f)));
+    if (schema) {
       const bin = binPath(p.dir, "prisma");
-      if (bin) await run(bin, ["generate"], { cwd: p.dir, env: installEnv(), label: "prisma", timeoutMs: 120000 });
+      if (!bin) continue;
+      const r = await run(bin, ["generate", "--schema", schema], { cwd: p.dir, env: installEnv(), label: "prisma", timeoutMs: 120000 });
+      if (r.code !== 0) {
+        const why = r.tail.find((l) => /error/i.test(l)) || r.tail[r.tail.length - 1] || "";
+        note(`"prisma generate" failed, so the app's database client won't load: ${why.trim().slice(0, 240)}`);
+      }
     }
   }
   // Fill in .env files from the examples the repo ships with.
@@ -854,7 +950,6 @@ async function wrapViteConfig(app, port) {
 }
 
 async function wrapNextConfig(app, nextMajor) {
-  const transform = require(path.join(HERE, "transform.cjs"));
   const opts = {
     repoRoot: WORK,
     runtimeFile: app.runtimeFile,
@@ -864,20 +959,23 @@ async function wrapNextConfig(app, nextMajor) {
   };
   const names = ["next.config.ts", "next.config.mts", "next.config.mjs", "next.config.js", "next.config.cjs"];
   const found = names.find((n) => exists(path.join(app.dir, n)));
+  const wrapPath = JSON.stringify(path.join(HERE, "next-wrap.cjs"));
   let userImport = "const userConfig = {};";
   if (found) {
     const src = path.join(app.dir, found);
     const ext = path.extname(found);
     let userName;
     if (ext === ".ts" || ext === ".mts") {
-      const js = transform.stripTypes(await fsp.readFile(src, "utf8"), src);
-      if (js === null) {
-        note("next.config.ts uses TypeScript features that need compiling (like enums), so tracing is off for this app.");
-        return false;
-      }
-      userName = "next.config.ca-user.mjs";
-      await fsp.writeFile(path.join(app.dir, userName), js);
-      await fsp.unlink(src);
+      // Keep a TypeScript config TypeScript, loaded the way Next.js loads it: Next compiles
+      // next.config.ts and the files it imports ("./src/env" with no extension, enums, path
+      // aliases). Turned into plain .mjs, those imports fail before the app starts.
+      userName = "next.config.ca-user" + ext;
+      await fsp.rename(src, path.join(app.dir, userName));
+      await fsp.writeFile(
+        path.join(app.dir, "next.config" + ext),
+        `// Written by CodeAutopsy Live: loads the original config and adds tracing.\nimport userConfig from "./${userName}";\nimport ca from ${wrapPath};\nexport default ca.withCodeAutopsy(userConfig, ${JSON.stringify(opts)});\n`,
+      );
+      return true;
     } else if (ext === ".mjs") {
       userName = "next.config.ca-user.mjs";
       await fsp.rename(src, path.join(app.dir, userName));
@@ -890,7 +988,7 @@ async function wrapNextConfig(app, nextMajor) {
   }
   await fsp.writeFile(
     path.join(app.dir, "next.config.mjs"),
-    `// Written by CodeAutopsy Live: loads the original config and adds tracing.\n${userImport}\nimport ca from ${JSON.stringify(path.join(HERE, "next-wrap.cjs"))};\nexport default ca.withCodeAutopsy(userConfig, ${JSON.stringify(opts)});\n`,
+    `// Written by CodeAutopsy Live: loads the original config and adds tracing.\n${userImport}\nimport ca from ${wrapPath};\nexport default ca.withCodeAutopsy(userConfig, ${JSON.stringify(opts)});\n`,
   );
   return true;
 }
@@ -908,7 +1006,7 @@ function appEnv(svc, extra) {
     CA_REPO_ROOT: WORK,
     CA_COLLECTOR_PORT: String(COLLECTOR_PORT),
     CA_TOKEN: TOKEN,
-    NODE_OPTIONS: `${e.NODE_OPTIONS || ""} --require ${JSON.stringify(preload)}`.trim(),
+    NODE_OPTIONS: [e.NODE_OPTIONS, extra && extra.NODE_OPTIONS, `--require ${JSON.stringify(preload)}`].filter(Boolean).join(" "),
     BROWSER: "none",
     NEXT_TELEMETRY_DISABLED: "1",
     FORCE_COLOR: "0",
@@ -923,36 +1021,67 @@ function scriptCommand(pm, script) {
   return ["npm", ["run", script]];
 }
 
+/**
+ * Whether this Next.js takes `next dev --webpack`: tracing is a webpack loader, and
+ * Next 16 (and late 15.x canaries) start Turbopack unless told otherwise. Read from
+ * the installed CLI, since a version number can't tell a canary that has the flag
+ * from a 15.x that would reject it.
+ */
+function nextHasWebpackFlag(dir, major) {
+  try {
+    const pkg = require.resolve("next/package.json", { paths: [dir] });
+    return fs.readFileSync(path.join(path.dirname(pkg), "dist", "bin", "next"), "utf8").includes("'--webpack'");
+  } catch {
+    return major >= 16;
+  }
+}
+
+/**
+ * Extra environment for an app in `dir`. Webpack 4 (Create React App 4 and older,
+ * Vue CLI 4, older custom setups) hashes with MD4, which Node 17+ turns off, so it
+ * crashes at once with ERR_OSSL_EVP_UNSUPPORTED unless OpenSSL's legacy provider is on.
+ */
+function runtimeExtra(dir) {
+  const webpack = parseInt(packageVersion(dir, "webpack").split(".")[0], 10);
+  return webpack && webpack < 5 ? { NODE_OPTIONS: "--openssl-legacy-provider" } : {};
+}
+
 async function startApps(plan) {
   const started = [];
   // Backends first, so the frontend can pick a free port that doesn't clash.
   for (const b of plan.backends) {
-    const scripts = b.pkg.scripts || {};
-    const script = scripts.dev ? "dev" : scripts.start ? "start" : null;
+    const script = backendScript(b.pkg.scripts || {}, plan.frontend);
     const name = "api" + (plan.backends.length > 1 ? ":" + path.basename(b.dir) : "");
     let cmd;
     if (script) cmd = scriptCommand(plan.pm, script);
     else if (b.pkg.main) cmd = ["node", [b.pkg.main]];
     else continue;
     const before = listeningPorts();
-    const proc = startProcess(name, cmd[0], cmd[1], { cwd: b.dir, env: appEnv(name, {}) });
+    const proc = startProcess(name, cmd[0], cmd[1], { cwd: b.dir, env: appEnv(name, runtimeExtra(b.dir)) });
     const app = { name, kind: "node-server", rel: b.rel, command: [cmd[0], ...cmd[1]].join(" "), status: "starting", proc, before };
     proc.app = app;
     state.apps.push(app);
     started.push(app);
   }
   if (plan.backends.length) {
-    // Give servers a moment to bind their ports.
+    // Give servers a moment to bind their ports. A port counts once it answers HTTP:
+    // dev tools also open ports (the Node inspector on 9229, nodemon, Nx), and
+    // another backend's port is never claimed twice.
     for (let i = 0; i < 20; i++) {
       await sleep(500);
-      const ports = listeningPorts();
       let all = true;
       for (const app of started) {
-        const fresh = [...ports].filter((p) => !app.before.has(p) && p !== COLLECTOR_PORT);
-        if (fresh.length) {
-          app.port = app.port || fresh[0];
-          app.status = "running";
-        } else all = false;
+        if (!app.port) {
+          const claimed = new Set(started.map((a) => a.port).filter(Boolean));
+          for (const p of freshPorts(app.before, claimed)) {
+            if (await httpProbe(p, 1500)) {
+              app.port = p;
+              app.status = "running";
+              break;
+            }
+          }
+        }
+        if (!app.port) all = false;
       }
       if (all) break;
     }
@@ -964,7 +1093,7 @@ async function startApps(plan) {
     const scripts = fe.pkg.scripts || {};
     let cmd;
     let port;
-    const extra = {};
+    const extra = runtimeExtra(fe.dir);
     if (fe.kind === "next") {
       port = await reusePort(fe.lastPort, 3000);
       const major = parseInt(packageVersion(fe.dir, "next").split(".")[0], 10) || 0;
@@ -975,7 +1104,7 @@ async function startApps(plan) {
       }
       const bin = binPath(fe.dir, "next");
       const args = ["dev", "-H", "0.0.0.0", "-p", String(port)];
-      if (major >= 16) args.push("--webpack");
+      if (nextHasWebpackFlag(fe.dir, major)) args.push("--webpack");
       cmd = bin ? [bin, args] : ["npx", ["--no-install", "next", ...args]];
     } else if (fe.kind === "vite") {
       port = await reusePort(fe.lastPort, 5173);
@@ -994,8 +1123,10 @@ async function startApps(plan) {
       fe.craNoted = true;
     }
     fe.lastPort = port;
+    // Ports already in use, so a frontend that picks its own port can be found (see waitForFrontend).
+    const before = listeningPorts();
     const proc = startProcess("web", cmd[0], cmd[1], { cwd: fe.dir, env: appEnv("web", extra) });
-    const app = { name: "web", kind: fe.kind, rel: fe.rel, command: [path.basename(cmd[0]), ...cmd[1]].join(" "), status: "starting", proc, port, frontend: true };
+    const app = { name: "web", kind: fe.kind, rel: fe.rel, command: [path.basename(cmd[0]), ...cmd[1]].join(" "), status: "starting", proc, port, before, frontend: true };
     proc.app = app;
     state.apps.push(app);
     return app;
@@ -1013,11 +1144,36 @@ async function startApps(plan) {
   g.lastPort = port;
   const cmd = scriptCommand(plan.pm, scripts.dev ? "dev" : "start");
   const before = listeningPorts();
-  const proc = startProcess("web", cmd[0], cmd[1], { cwd: g.dir, env: appEnv("web", { PORT: String(port), HOST: "0.0.0.0" }) });
+  const proc = startProcess("web", cmd[0], cmd[1], { cwd: g.dir, env: appEnv("web", { ...runtimeExtra(g.dir), PORT: String(port), HOST: "0.0.0.0" }) });
   const app = { name: "web", kind: "script", rel: g.rel, command: [cmd[0], ...cmd[1]].join(" "), status: "starting", proc, before, frontend: true };
   proc.app = app;
   state.apps.push(app);
   return app;
+}
+
+// A script that starts several processes, e.g. "concurrently \"npm run server\" \"npm run client\"".
+const RUNS_SEVERAL = /\b(concurrently|npm-run-all|run-p|run-s|turbo|nx run-many|lerna run)\b|\s&\s/;
+
+/**
+ * The script that starts a backend. In MERN-style repos the root package is the API
+ * and its "dev" script also starts the frontend; the frontend is started on its own
+ * (with tracing), so that "dev" would start it twice and the second copy can't get
+ * its port. Use the server-only script then.
+ */
+function backendScript(scripts, frontend) {
+  const feName = frontend && frontend.rel ? path.basename(frontend.rel).replace(/[^\w-]/g, "") : "";
+  const startsFrontend = new RegExp(`\\b(client|frontend|web|ui|vite|react-scripts|next dev${feName ? "|" + feName : ""})\\b`, "i");
+  const single = (name) => scripts[name] && !(frontend && RUNS_SEVERAL.test(scripts[name]) && startsFrontend.test(scripts[name]));
+  for (const name of ["dev", "dev:server", "server:dev", "dev:api", "dev:backend", "server", "backend", "start:dev", "start"]) {
+    if (single(name)) return name;
+  }
+  return scripts.dev ? "dev" : scripts.start ? "start" : null;
+}
+
+/** Ports opened since `before` that could be an app's web server. */
+function freshPorts(before, exclude = new Set()) {
+  // 9229+ is the Node inspector (--inspect), which never serves the app.
+  return [...listeningPorts()].filter((p) => !before.has(p) && !exclude.has(p) && p !== COLLECTOR_PORT && !(p >= 9229 && p <= 9239));
 }
 
 class Superseded extends Error {}
@@ -1031,7 +1187,7 @@ async function waitForFrontend(app) {
   while (!app.port && Date.now() < deadline) {
     check();
     if (hasExited(app.proc.child)) break;
-    const fresh = [...listeningPorts()].filter((p) => !app.before.has(p) && p !== COLLECTOR_PORT);
+    const fresh = freshPorts(app.before);
     for (const p of fresh) {
       const probe = await httpProbe(p);
       if (probe && probe.html) {
@@ -1045,12 +1201,27 @@ async function waitForFrontend(app) {
   if (!app.port) throw new Error(`The app didn't start listening on a port. Last output: ${app.proc.tail.slice(-3).join(" | ").slice(0, 400)}`);
 
   setStage("starting", `Waiting for the app on port ${app.port} (the first page compile can take a minute)`);
+  const followFrom = Date.now() + 8000;
   while (Date.now() < deadline) {
     check();
     if (hasExited(app.proc.child)) {
       throw new Error(`The app stopped while starting (exit code ${app.proc.child.exitCode ?? app.proc.child.signalCode}). Last output: ${app.proc.tail.slice(-4).join(" | ").slice(0, 500)}`);
     }
-    if (listeningPorts().has(app.port)) {
+    const ports = listeningPorts();
+    if (!ports.has(app.port) && app.before && Date.now() > followFrom) {
+      // The app chose its own port (a start script with PORT=4100 in it, a config with a
+      // fixed port), so it ignores the one it was given: follow it to the port it serves pages on.
+      const taken = new Set(state.apps.filter((a) => a !== app).map((a) => a.port));
+      for (const p of freshPorts(app.before, taken)) {
+        const probe = await httpProbe(p);
+        if (probe && probe.html) {
+          log(`The app is serving on port ${p} instead of ${app.port}; using ${p}.`);
+          app.port = p;
+          break;
+        }
+      }
+    }
+    if (ports.has(app.port)) {
       const probe = await httpProbe(app.port, 120000);
       check();
       if (probe) {
@@ -1175,8 +1346,13 @@ async function main() {
     log(`Plan: ${what.join(", ") || "run the root dev/start script"} (package manager: ${plan.pm})`);
     await scanEnv(plan).catch((err) => log(`Couldn't scan for settings: ${err.message}`));
 
+    await useRequestedNode(plan);
     setStage("installing", `Installing dependencies with ${plan.pm}`);
-    for (const dir of plan.installDirs) await installIn(dir, plan.pm);
+    for (const dir of plan.installDirs) {
+      // A folder with its own lockfile is its own project: install it with its own package manager.
+      const own = dir !== WORK && ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"].some((f) => exists(path.join(dir, f)));
+      await installIn(dir, own ? detectPackageManager(dir, (await readJson(path.join(dir, "package.json"))) || {}) : plan.pm);
+    }
     await afterInstall(plan);
 
     setStage("instrumenting", "Adding tracing to the app");

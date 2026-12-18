@@ -12,6 +12,7 @@ export const LIVE_RUNNER_FILES = [
   "vite-plugin.mjs",
   "webpack-loader.cjs",
   "next-wrap.cjs",
+  "node-version.cjs",
 ] as const;
 
 export type LiveProviderName = "e2b" | "local" | "none";

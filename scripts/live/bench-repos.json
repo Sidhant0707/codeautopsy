@@ -1,0 +1,50 @@
+{
+  "about": "Public repos the Live X-ray boot benchmark runs. A mix of what people paste into CodeAutopsy: Next.js apps, Vite and Create React App sites, monorepos, other frameworks, and Node servers. Add \"ref\" to pin a branch, tag or commit.",
+  "repos": [
+    { "repo": "vercel/commerce", "group": "next" },
+    { "repo": "shadcn-ui/taxonomy", "group": "next" },
+    { "repo": "steven-tey/precedent", "group": "next" },
+    { "repo": "vercel/nextjs-subscription-payments", "group": "next" },
+    { "repo": "nextjs/saas-starter", "group": "next" },
+    { "repo": "mckaywrigley/chatbot-ui", "group": "next" },
+    { "repo": "vercel/ai-chatbot", "group": "next" },
+    { "repo": "timlrx/tailwind-nextjs-starter-blog", "group": "next" },
+    { "repo": "shadcn-ui/next-template", "group": "next" },
+    { "repo": "ixartz/Next-js-Boilerplate", "group": "next" },
+    { "repo": "vercel/next-learn", "group": "next" },
+    { "repo": "leerob/leerob.io", "group": "next" },
+    { "repo": "pmndrs/react-three-next", "group": "next" },
+    { "repo": "Sidhant0707/codeautopsy", "group": "next" },
+    { "repo": "t3-oss/create-t3-turbo", "group": "monorepo" },
+    { "repo": "shadcn-ui/ui", "group": "monorepo" },
+    { "repo": "alan2207/bulletproof-react", "group": "monorepo" },
+    { "repo": "excalidraw/excalidraw", "group": "monorepo" },
+    { "repo": "calcom/cal.com", "group": "monorepo" },
+    { "repo": "twentyhq/twenty", "group": "monorepo" },
+    {
+      "repo": "gothinkster/react-redux-realworld-example-app",
+      "group": "react"
+    },
+    { "repo": "adrianhajdin/project_3D_developer_portfolio", "group": "react" },
+    { "repo": "adrianhajdin/project_modern_ui_ux_gpt3", "group": "react" },
+    { "repo": "mdn/todo-react", "group": "react" },
+    { "repo": "safak/youtube2022", "group": "react" },
+    { "repo": "onwidget/astrowind", "group": "other" },
+    { "repo": "remix-run/indie-stack", "group": "other" },
+    { "repo": "sveltejs/realworld", "group": "other" },
+    { "repo": "nuxt/movies", "group": "other" },
+    { "repo": "gothinkster/vue-realworld-example-app", "group": "other" },
+    { "repo": "taniarascia/takenote", "group": "node" },
+    { "repo": "expressjs/express", "group": "node" },
+    { "repo": "hagopj13/node-express-boilerplate", "group": "node" },
+    {
+      "repo": "gothinkster/node-express-realworld-example-app",
+      "group": "node"
+    },
+    { "repo": "sahat/hackathon-starter", "group": "node" },
+    { "repo": "lujakob/nestjs-realworld-example-app", "group": "node" },
+    { "repo": "mdn/express-locallibrary-tutorial", "group": "node" },
+    { "repo": "bradtraversy/proshop-v2", "group": "node" },
+    { "repo": "bradtraversy/mern-auth", "group": "node" }
+  ]
+}
