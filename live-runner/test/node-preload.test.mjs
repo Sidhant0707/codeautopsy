@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PRELOAD = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "node-preload.cjs");
 
@@ -21,7 +21,9 @@ test("a missing optional ES module still fails with a native error (pnpm 11's pn
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ca-esm-"));
   fs.writeFileSync(
     path.join(dir, "main.mjs"),
-    `import util from "node:util";\ntry { await import(${JSON.stringify(path.join(dir, ".pnpmfile.mjs"))}); } catch (e) { console.log(util.types.isNativeError(e), e.code); }\n`,
+    // A file URL, as pnpm imports it (a bare Windows path isn't a valid ES module specifier);
+    // one string, so a terminal that forces colour doesn't colour a printed boolean.
+    `import util from "node:util";\ntry { await import(${JSON.stringify(pathToFileURL(path.join(dir, ".pnpmfile.mjs")).href)}); } catch (e) { console.log(String(util.types.isNativeError(e)) + " " + e.code); }\n`,
   );
   assert.equal(runWithPreload(dir, "main.mjs"), "true ERR_MODULE_NOT_FOUND");
   fs.rmSync(dir, { recursive: true, force: true });

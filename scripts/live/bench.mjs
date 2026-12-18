@@ -369,7 +369,7 @@ const SERVICE =
   /ECONNREFUSED[^\n]{0,40}:(5432|27017|6379|3306)\b|MongooseServerSelectionError|MongoNetworkError|MongoServerSelectionError|Can't reach database server|\bP1001\b|ER_ACCESS_DENIED|getaddrinfo ENOTFOUND (postgres|db|mongo|mongodb|redis|mysql)\b/i;
 // Errors apps throw when a key or URL they need is missing or still a placeholder.
 const SETTINGS =
-  /\b(api[ _-]?key|publishable ?key|secret ?key|URL and (API )?key|is required|are required|Missing (required )?(env|environment|config)|Invalid environment variables|environment variable|Invalid (URL|api key)|Unauthorized|401\b|invalid_client|No (API )?key)/i;
+  /\b(api[ _-]?key|publishable ?key|secret ?key|URL and (API )?key|is required|are required|Missing (required )?(env|environment|config)|Invalid environment variables|environment variable|Invalid (URL|api key)|Unauthorized|401\b|invalid_client|No (API )?key|needs a value for|Please set)/i;
 // This machine's network blocked a download that a sandbox would make (local runs only).
 const BLOCKED = /agent proxy|ENOTFOUND (repo\.yarnpkg\.com|binaries\.prisma\.sh|fonts\.googleapis\.com|fonts\.gstatic\.com|nodejs\.org)|nodejs\.org\/download|Failed to fetch font/i;
 
@@ -381,7 +381,7 @@ export function classify(r) {
   const works = r.ready && r.page && r.page.status > 0 && r.page.status < 500 && !r.page.overlay && r.page.textLength >= 20;
   if (works) return "ok";
   if (r.mode === "local" && BLOCKED.test(text)) return "blocked-network";
-  if (/^Installing dependencies failed|Downloading the repository failed|Could not unpack/.test(err)) return "install-failed";
+  if (/^Installing dependencies (failed|in .+ (was killed|took longer))|Downloading the repository failed|Could not unpack/.test(err)) return "install-failed";
   if (SERVICE.test(text)) return "needs-service";
   const named = (r.settingNames || []).some((n) => text.includes(n));
   if ((r.missingSettings > 0 || r.placeholderSettings > 0) && (named || SETTINGS.test(text))) return "needs-settings";
@@ -422,7 +422,7 @@ async function benchOne(item, slot, browserKit) {
     const vars = (st.env && st.env.vars) || [];
     result.missingSettings = vars.filter((v) => v.status === "missing").length;
     result.placeholderSettings = vars.filter((v) => v.status === "example").length;
-    result.settingNames = vars.filter((v) => v.status === "missing" || v.status === "example").map((v) => v.name).slice(0, 20);
+    result.settingNames = vars.filter((v) => v.status === "missing" || v.status === "example").map((v) => v.name);
     if (result.ready && st.frontend && st.frontend.url) result.page = await checkPage(st.frontend.url, browserKit, watch);
     result.stages = watch.seen.stages;
     result.spans = watch.seen.spans;
