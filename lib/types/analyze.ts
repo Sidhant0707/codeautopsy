@@ -22,6 +22,8 @@ export interface Analysis {
 }
 
 export interface RepoData {
+  /** From /api/analyze: lets /api/ai write this autopsy's AI summary (lib/ai-ticket.ts). */
+  aiTicket?: string;
   owner: string;
   repo: string;
   description: string;

@@ -40,3 +40,11 @@ export const ratelimitPro = new Ratelimit({
   analytics: true,
   prefix: "@upstash/ratelimit/pro",
 });
+
+// Doctor diagnoses for signed-out visitors, per IP (signed-in users are counted in debug_analyses).
+export const ratelimitDebugAnon = new Ratelimit({
+  redis: redis,
+  limiter: Ratelimit.slidingWindow(3, "24 h"),
+  analytics: true,
+  prefix: "@upstash/ratelimit/debug_anon",
+});

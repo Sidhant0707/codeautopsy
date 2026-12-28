@@ -17,6 +17,7 @@ import {
   resolveRepoAccess,
 } from "@/lib/github/repo-access";
 import { processAndStoreCodebase } from "@/lib/rag";
+import { issueAiTicket } from "@/lib/ai-ticket";
 import {
   runAstPipeline,
   PipelineError,
@@ -326,7 +327,13 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        safe.send(result);
+        // The AI summary streams from /api/ai next. This autopsy passed the
+        // limits above, so it carries a pass for that one summary. Added after
+        // the inserts so it never lands in the stored result.
+        const aiTicket = isLocal
+          ? undefined
+          : issueAiTicket({ repoName: `${result.owner}/${result.repo}`, commitSha: result.branch, userId });
+        safe.send(aiTicket ? { ...result, aiTicket } : result);
         safe.close();
 
       } catch (err) {

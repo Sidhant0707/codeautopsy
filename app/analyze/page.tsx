@@ -96,7 +96,7 @@ const AnalyzeContent = memo(() => {
 
   const [showGitHubAuthModal, setShowGitHubAuthModal] = useState(false);
 
-  const { data, loading, error, isRateLimit, isAiStreaming, aiGateState } =
+  const { data, loading, error, isRateLimit, isAiStreaming } =
     useAnalyzeData({
       repoUrl,
       source,
@@ -229,7 +229,6 @@ const AnalyzeContent = memo(() => {
                   data={data}
                   source={source}
                   onOpenChat={() => setIsChatOpen(true)}
-                  aiGateState={aiGateState}
                   isPro={isPro}
                   diagnosticCount={diagnosticCount}
                 />

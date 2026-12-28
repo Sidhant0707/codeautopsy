@@ -8,7 +8,6 @@ import dynamic from "next/dynamic";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { RepoData } from "@/lib/types/analyze";
 import SkeletonLoader from "@/components/analyze/SkeletonLoader";
-import AiGate from "@/components/analyze/AiGate";
 
 const DebugInterface = dynamic(
   () => import("@/components/debug/DebugInterface"),
@@ -19,7 +18,6 @@ interface DoctorPanelProps {
   data: RepoData;
   source: string | null;
   onOpenChat: () => void;
-  aiGateState: "free" | "login-required" | "limit-reached" | null;
   isPro: boolean;
   diagnosticCount: number;
 }
@@ -28,18 +26,12 @@ export default function DoctorPanel({
   data,
   source,
   onOpenChat,
-  aiGateState,
   isPro,
   diagnosticCount,
 }: DoctorPanelProps) {
   const repoUrl =
     source === "local"
       ? "Local.zip Codebase"
-      : `https://github.com/${data.owner}/${data.repo}`;
-
-  const githubRepoUrl =
-    source === "local"
-      ? undefined
       : `https://github.com/${data.owner}/${data.repo}`;
 
   return (
@@ -65,18 +57,6 @@ export default function DoctorPanel({
                   diagnosticCount={diagnosticCount}
                 />
               </ErrorBoundary>
-
-              {(aiGateState === "login-required" ||
-                aiGateState === "limit-reached") && (
-                <AiGate
-                  state={
-                    aiGateState === "login-required"
-                      ? "auth_required"
-                      : "limit_reached"
-                  }
-                  repoUrl={githubRepoUrl}
-                />
-              )}
             </div>
 
             <motion.button

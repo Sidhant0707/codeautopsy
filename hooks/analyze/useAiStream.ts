@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import { RepoData } from "@/lib/types/analyze";
 
 interface AiStreamInput {
+  /** Pass from /api/analyze for this autopsy's AI summary. */
+  aiTicket?: string;
   owner: string;
   branch?: string; // commit SHA of the analysed snapshot
   repo: string;
@@ -16,13 +18,9 @@ interface AiStreamInput {
   analysis: RepoData["analysis"] | null;
 }
 
-// Gate states the UI needs to react to
-export type AiGateState = "auth_required" | "limit_reached" | null;
-
 interface UseAiStreamReturn {
   aiAnalysis: Record<string, unknown> | null;
   isAiStreaming: boolean;
-  aiGateState: AiGateState;
   aiError: string | null;
 }
 
@@ -33,15 +31,11 @@ export function useAiStream(
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiAnalysis, setAiAnalysis] = useState<Record<string, unknown> | null>(null);
   const [isAiStreaming, setIsAiStreaming] = useState(false);
-  const [aiGateState, setAiGateState] = useState<AiGateState>(null);
 
   useEffect(() => {
     if (!swrData || swrData.analysis !== null || isAiStreaming || aiAnalysis) {
       return;
     }
-
-    // Don't retry if we already know the gate is closed
-    if (aiGateState) return;
 
     setIsAiStreaming(true);
     setAiError(null);
@@ -52,6 +46,7 @@ export function useAiStream(
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            aiTicket: swrData.aiTicket,
             repoUrl,
             commitSha: swrData.branch,
             repoName: `${swrData.owner}/${swrData.repo}`,
@@ -64,14 +59,10 @@ export function useAiStream(
           }),
         });
 
-        // ── Handle gate responses ───────────────────────────────────────────
-        if (res.status === 401) {
-          setAiGateState("auth_required");
-          return;
-        }
-
-        if (res.status === 402) {
-          setAiGateState("limit_reached");
+        // ── Handle refusals ─────────────────────────────────────────────────
+        // The autopsy's pass for this summary expired (30 min) or was used up.
+        if (res.status === 403) {
+          setAiError("This page's AI summary has expired. Reload the page to run the autopsy again.");
           return;
         }
 
@@ -132,5 +123,5 @@ export function useAiStream(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [swrData]);
 
-  return { aiAnalysis, isAiStreaming, aiGateState, aiError };
+  return { aiAnalysis, isAiStreaming, aiError };
 }

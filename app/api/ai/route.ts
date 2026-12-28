@@ -2,14 +2,18 @@ import { streamAnalyzeWithCerebras } from "@/lib/cerebras";
 import { after, NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
-import { checkAiUsageLimit, insertAiUsage } from "@/lib/ai-usage";
+import { insertAiUsage } from "@/lib/usage";
+import { AI_TICKET_MAX_USES, AI_TICKET_TTL_MS, readAiTicket, ticketCovers } from "@/lib/ai-ticket";
+import { redis } from "@/lib/ratelimit";
 import { APIError } from "openai";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   try {
-    // ── 1. Auth ──────────────────────────────────────────────────────────────
+    // ── 1. Who is asking (signing in is optional) ────────────────────────────
+    // The summary is part of an autopsy, which /api/analyze has already counted
+    // against the visitor's daily limit; the pass it issued is checked below.
     const cookieStore = await cookies();
 
     const supabase = createServerClient(
@@ -35,17 +39,10 @@ export async function POST(req: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    // ── 2. Gate: not logged in ────────────────────────────────────────────────
-    if (!user) {
-      return NextResponse.json(
-        { error: "AI_AUTH_REQUIRED" },
-        { status: 401 },
-      );
-    }
-
-    // ── 3. Parse body ─────────────────────────────────────────────────────────
+    // ── 2. Parse body ─────────────────────────────────────────────────────────
     const body = await req.json();
     const {
+      aiTicket,      // ← issued by /api/analyze with this autopsy
       repoUrl,       // ← used for cache lookup
       commitSha,     // ← a new commit needs a new analysis
       repoName,
@@ -57,8 +54,8 @@ export async function POST(req: NextRequest) {
       healthMetrics,
     } = body;
 
-    // ── 4. Cache check — a cached answer costs nothing, so it skips the usage gate
-    if (repoUrl && commitSha) {
+    // ── 3. Cache check — your own stored answer costs nothing, so it needs no pass
+    if (user && repoUrl && commitSha) {
       const { data: cached } = await supabase
         .from("analyses")
         .select("ai_response")
@@ -96,18 +93,21 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ── 5. Gate: usage limit ──────────────────────────────────────────────────
-    const { allowed, used, limit } = await checkAiUsageLimit(
-      supabase,
-      user.id,
-      user.email,
-    );
-
-    if (!allowed) {
-      return NextResponse.json(
-        { error: "AI_LIMIT_REACHED", used, limit },
-        { status: 402 },
-      );
+    // ── 4. The autopsy's pass: this repo and commit, not expired, used at most twice
+    const ticket = readAiTicket(aiTicket);
+    if (!ticket || !ticketCovers(ticket, { repoName, commitSha, userId: user?.id })) {
+      return NextResponse.json({ error: "AI_TICKET_INVALID" }, { status: 403 });
+    }
+    try {
+      const key = `ai-ticket:${ticket.j}`;
+      const uses = await redis.incr(key);
+      if (uses === 1) await redis.pexpire(key, AI_TICKET_TTL_MS);
+      if (uses > AI_TICKET_MAX_USES) {
+        return NextResponse.json({ error: "AI_TICKET_USED" }, { status: 403 });
+      }
+    } catch (err) {
+      // The pass is still signed and short-lived; don't take the summary away when Redis is down.
+      console.error("[ai] Couldn't count the pass's uses:", err);
     }
 
     // ── 6. Stream AI response ─────────────────────────────────────────────────
@@ -126,7 +126,8 @@ export async function POST(req: NextRequest) {
 
     // Background: accumulate the full response and store it for this commit.
     // after() keeps the serverless function alive until the work finishes.
-    if (repoUrl && commitSha) {
+    // Stored on the signed-in user's own analysis row (signed-out rows aren't looked up).
+    if (user && repoUrl && commitSha) {
       after(
         (async () => {
           try {
@@ -155,12 +156,14 @@ export async function POST(req: NextRequest) {
     }
 
     // ── 8. Record usage after stream is kicked off ────────────────────────────
-    // Non-blocking — never fails the response
-    after(
-      insertAiUsage(supabase, user.id, repoName ?? "unknown").catch((err) =>
-        console.error("[ai] Usage insert failed:", err),
-      ),
-    );
+    // Non-blocking — never fails the response. Kept as a record; it no longer gates anything.
+    if (user) {
+      after(
+        insertAiUsage(supabase, user.id, repoName ?? "unknown").catch((err) =>
+          console.error("[ai] Usage insert failed:", err),
+        ),
+      );
+    }
 
     return new Response(clientStream, {
       headers: {

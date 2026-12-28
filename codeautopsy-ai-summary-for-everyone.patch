@@ -1,0 +1,827 @@
+diff --git a/README.md b/README.md
+index 6594487..14046d3 100644
+--- a/README.md
++++ b/README.md
+@@ -352,6 +352,7 @@ All environment variables the code reads, grouped by feature. Only the **Core**
+ | `GROQ_MODEL_FAST`              | `openai/gpt-oss-20b`               | fast model (chat on free plan)      |
+ | `GEMINI_API_KEY`               | –                                  | embeddings for Repo Chat            |
+ | `INGEST_URL`, `INGEST_API_KEY` | `http://localhost:3000/api/ingest` | optional LLM tracing with `0xtrace` |
++| `AI_TICKET_SECRET`             | derived from `SUPABASE_SERVICE_KEY` | signs the pass each autopsy gives its AI summary, so `/api/ai` only answers for a repo just analysed |
+ 
+ </details>
+ 
+diff --git a/app/analyze/page.tsx b/app/analyze/page.tsx
+index bbda7e5..c76ca16 100644
+--- a/app/analyze/page.tsx
++++ b/app/analyze/page.tsx
+@@ -96,7 +96,7 @@ const AnalyzeContent = memo(() => {
+ 
+   const [showGitHubAuthModal, setShowGitHubAuthModal] = useState(false);
+ 
+-  const { data, loading, error, isRateLimit, isAiStreaming, aiGateState } =
++  const { data, loading, error, isRateLimit, isAiStreaming } =
+     useAnalyzeData({
+       repoUrl,
+       source,
+@@ -229,7 +229,6 @@ const AnalyzeContent = memo(() => {
+                   data={data}
+                   source={source}
+                   onOpenChat={() => setIsChatOpen(true)}
+-                  aiGateState={aiGateState}
+                   isPro={isPro}
+                   diagnosticCount={diagnosticCount}
+                 />
+diff --git a/app/api/ai/route.ts b/app/api/ai/route.ts
+index 0174143..e5da3fd 100644
+--- a/app/api/ai/route.ts
++++ b/app/api/ai/route.ts
+@@ -2,14 +2,18 @@ import { streamAnalyzeWithCerebras } from "@/lib/cerebras";
+ import { after, NextRequest, NextResponse } from "next/server";
+ import { cookies } from "next/headers";
+ import { createServerClient } from "@supabase/ssr";
+-import { checkAiUsageLimit, insertAiUsage } from "@/lib/ai-usage";
++import { insertAiUsage } from "@/lib/usage";
++import { AI_TICKET_MAX_USES, AI_TICKET_TTL_MS, readAiTicket, ticketCovers } from "@/lib/ai-ticket";
++import { redis } from "@/lib/ratelimit";
+ import { APIError } from "openai";
+ 
+ export const runtime = "nodejs";
+ 
+ export async function POST(req: NextRequest) {
+   try {
+-    // ── 1. Auth ──────────────────────────────────────────────────────────────
++    // ── 1. Who is asking (signing in is optional) ────────────────────────────
++    // The summary is part of an autopsy, which /api/analyze has already counted
++    // against the visitor's daily limit; the pass it issued is checked below.
+     const cookieStore = await cookies();
+ 
+     const supabase = createServerClient(
+@@ -35,17 +39,10 @@ export async function POST(req: NextRequest) {
+       data: { user },
+     } = await supabase.auth.getUser();
+ 
+-    // ── 2. Gate: not logged in ────────────────────────────────────────────────
+-    if (!user) {
+-      return NextResponse.json(
+-        { error: "AI_AUTH_REQUIRED" },
+-        { status: 401 },
+-      );
+-    }
+-
+-    // ── 3. Parse body ─────────────────────────────────────────────────────────
++    // ── 2. Parse body ─────────────────────────────────────────────────────────
+     const body = await req.json();
+     const {
++      aiTicket,      // ← issued by /api/analyze with this autopsy
+       repoUrl,       // ← used for cache lookup
+       commitSha,     // ← a new commit needs a new analysis
+       repoName,
+@@ -57,8 +54,8 @@ export async function POST(req: NextRequest) {
+       healthMetrics,
+     } = body;
+ 
+-    // ── 4. Cache check — a cached answer costs nothing, so it skips the usage gate
+-    if (repoUrl && commitSha) {
++    // ── 3. Cache check — your own stored answer costs nothing, so it needs no pass
++    if (user && repoUrl && commitSha) {
+       const { data: cached } = await supabase
+         .from("analyses")
+         .select("ai_response")
+@@ -96,18 +93,21 @@ export async function POST(req: NextRequest) {
+       }
+     }
+ 
+-    // ── 5. Gate: usage limit ──────────────────────────────────────────────────
+-    const { allowed, used, limit } = await checkAiUsageLimit(
+-      supabase,
+-      user.id,
+-      user.email,
+-    );
+-
+-    if (!allowed) {
+-      return NextResponse.json(
+-        { error: "AI_LIMIT_REACHED", used, limit },
+-        { status: 402 },
+-      );
++    // ── 4. The autopsy's pass: this repo and commit, not expired, used at most twice
++    const ticket = readAiTicket(aiTicket);
++    if (!ticket || !ticketCovers(ticket, { repoName, commitSha, userId: user?.id })) {
++      return NextResponse.json({ error: "AI_TICKET_INVALID" }, { status: 403 });
++    }
++    try {
++      const key = `ai-ticket:${ticket.j}`;
++      const uses = await redis.incr(key);
++      if (uses === 1) await redis.pexpire(key, AI_TICKET_TTL_MS);
++      if (uses > AI_TICKET_MAX_USES) {
++        return NextResponse.json({ error: "AI_TICKET_USED" }, { status: 403 });
++      }
++    } catch (err) {
++      // The pass is still signed and short-lived; don't take the summary away when Redis is down.
++      console.error("[ai] Couldn't count the pass's uses:", err);
+     }
+ 
+     // ── 6. Stream AI response ─────────────────────────────────────────────────
+@@ -126,7 +126,8 @@ export async function POST(req: NextRequest) {
+ 
+     // Background: accumulate the full response and store it for this commit.
+     // after() keeps the serverless function alive until the work finishes.
+-    if (repoUrl && commitSha) {
++    // Stored on the signed-in user's own analysis row (signed-out rows aren't looked up).
++    if (user && repoUrl && commitSha) {
+       after(
+         (async () => {
+           try {
+@@ -155,12 +156,14 @@ export async function POST(req: NextRequest) {
+     }
+ 
+     // ── 8. Record usage after stream is kicked off ────────────────────────────
+-    // Non-blocking — never fails the response
+-    after(
+-      insertAiUsage(supabase, user.id, repoName ?? "unknown").catch((err) =>
+-        console.error("[ai] Usage insert failed:", err),
+-      ),
+-    );
++    // Non-blocking — never fails the response. Kept as a record; it no longer gates anything.
++    if (user) {
++      after(
++        insertAiUsage(supabase, user.id, repoName ?? "unknown").catch((err) =>
++          console.error("[ai] Usage insert failed:", err),
++        ),
++      );
++    }
+ 
+     return new Response(clientStream, {
+       headers: {
+diff --git a/app/api/analyze/route.ts b/app/api/analyze/route.ts
+index 5ca8566..a8a0154 100644
+--- a/app/api/analyze/route.ts
++++ b/app/api/analyze/route.ts
+@@ -17,6 +17,7 @@ import {
+   resolveRepoAccess,
+ } from "@/lib/github/repo-access";
+ import { processAndStoreCodebase } from "@/lib/rag";
++import { issueAiTicket } from "@/lib/ai-ticket";
+ import {
+   runAstPipeline,
+   PipelineError,
+@@ -326,7 +327,13 @@ export async function POST(req: NextRequest) {
+           }
+         }
+ 
+-        safe.send(result);
++        // The AI summary streams from /api/ai next. This autopsy passed the
++        // limits above, so it carries a pass for that one summary. Added after
++        // the inserts so it never lands in the stored result.
++        const aiTicket = isLocal
++          ? undefined
++          : issueAiTicket({ repoName: `${result.owner}/${result.repo}`, commitSha: result.branch, userId });
++        safe.send(aiTicket ? { ...result, aiTicket } : result);
+         safe.close();
+ 
+       } catch (err) {
+diff --git a/app/api/debug/analyze/route.ts b/app/api/debug/analyze/route.ts
+index ea7872c..929b5df 100644
+--- a/app/api/debug/analyze/route.ts
++++ b/app/api/debug/analyze/route.ts
+@@ -11,6 +11,7 @@ import { fetchMissingFiles, extractLineContext } from "@/lib/debug/file-fetcher"
+ import { getCachedDebug, cacheDebug, hashStackTrace } from "@/lib/debug/cache";
+ import { applyDebugHeuristics, calculateConfidence, requiresRuntimeCheck } from "@/lib/debug/heuristics";
+ import { parseRepoUrl } from "@/lib/github";
++import { ratelimitDebugAnon } from "@/lib/ratelimit";
+ 
+ // ─── Constants ───────────────────────────────────────────────────────────────
+ 
+@@ -130,6 +131,17 @@ export async function POST(req: NextRequest) {
+           { status: 429 }
+         );
+       }
++    } else {
++      // Signed-out visitors were kept out of the Doctor only by the old AI sign-in
++      // overlay; they get the same daily number, counted per IP.
++      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
++      const { success } = await ratelimitDebugAnon.limit(ip);
++      if (!success) {
++        return NextResponse.json(
++          { error: `Daily limit of ${DAILY_LIMIT} diagnoses reached. Sign in or try again tomorrow.` },
++          { status: 429 }
++        );
++      }
+     }
+ 
+     // ── 5. Extract error info ─────────────────────────────────────────────────
+diff --git a/components/analyze/AiGate.tsx b/components/analyze/AiGate.tsx
+deleted file mode 100644
+index 5f8a321..0000000
+--- a/components/analyze/AiGate.tsx
++++ /dev/null
+@@ -1,134 +0,0 @@
+-"use client";
+-
+-import { motion } from "framer-motion";
+-import { Zap, Sparkles } from "lucide-react";
+-import { SiGithub } from "@icons-pack/react-simple-icons";
+-import { createClient } from "@/lib/supabase-browser";
+-import { useCallback } from "react";
+-import { AI_FREE_LIMIT } from "@/lib/ai-usage";
+-
+-interface AiGateProps {
+-  state: "auth_required" | "limit_reached";
+-  repoUrl?: string;
+-}
+-
+-export default function AiGate({ state, repoUrl }: AiGateProps) {
+-  const handleGitHubLogin = useCallback(async () => {
+-    const supabase = createClient();
+-    await supabase.auth.signInWithOAuth({
+-      provider: "github",
+-      options: {
+-        scopes: "user:email",
+-        redirectTo: `${window.location.origin}/analyze?repo=${encodeURIComponent(repoUrl ?? "")}`,
+-      },
+-    });
+-  }, [repoUrl]);
+-
+-  return (
+-    <motion.div
+-      initial={{ opacity: 0 }}
+-      animate={{ opacity: 1 }}
+-      className="absolute inset-0 z-30 flex items-center justify-center"
+-    >
+-      {/* Blurred backdrop */}
+-      <div className="absolute inset-0 backdrop-blur-md bg-[#0a0a0a]/60" />
+-
+-      {/* Card */}
+-      <motion.div
+-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+-        animate={{ opacity: 1, scale: 1, y: 0 }}
+-        transition={{
+-          type: "spring",
+-          stiffness: 340,
+-          damping: 28,
+-          delay: 0.05,
+-        }}
+-        className="relative z-10 w-full max-w-sm mx-4 bg-[#111]/90 border border-white/10 rounded-2xl p-6 shadow-[0_0_60px_rgba(0,0,0,0.6)] flex flex-col items-center gap-5 text-center"
+-      >
+-        {state === "auth_required" ? (
+-          <>
+-            {/* Icon */}
+-            <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center">
+-              <SiGithub className="w-5 h-5 text-slate-300" />
+-            </div>
+-
+-            {/* Copy */}
+-            <div className="flex flex-col gap-1.5">
+-              <h3 className="text-base font-bold text-white tracking-tight">
+-                Unlock AI Insights
+-              </h3>
+-              <p className="text-xs text-slate-400 leading-relaxed">
+-                Get {AI_FREE_LIMIT} free AI architectural analyses. Sign in with
+-                GitHub — no credit card needed.
+-              </p>
+-            </div>
+-
+-            {/* Feature pills */}
+-            <div className="flex flex-wrap justify-center gap-2">
+-              {[
+-                "Architecture Summary",
+-                "Risk Detection",
+-                "Code Health Score",
+-              ].map((f) => (
+-                <span
+-                  key={f}
+-                  className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-slate-400"
+-                >
+-                  {f}
+-                </span>
+-              ))}
+-            </div>
+-
+-            {/* CTA */}
+-            <button
+-              onClick={handleGitHubLogin}
+-              className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-white text-black font-bold text-sm hover:bg-slate-100 transition-colors shadow-lg"
+-            >
+-              <SiGithub className="w-4 h-4" />
+-              Continue with GitHub
+-            </button>
+-
+-            <p className="text-[10px] text-slate-600 font-mono">
+-              Free forever · No spam · Open source
+-            </p>
+-          </>
+-        ) : (
+-          <>
+-            {/* Icon */}
+-            <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center">
+-              <Zap className="w-5 h-5 text-amber-400" />
+-            </div>
+-
+-            {/* Copy */}
+-            <div className="flex flex-col gap-1.5">
+-              <h3 className="text-base font-bold text-white tracking-tight">
+-                You&apos;ve used your {AI_FREE_LIMIT} free analyses
+-              </h3>
+-              <p className="text-xs text-slate-400 leading-relaxed">
+-                Upgrade to Pro for unlimited AI insights, or plug in your own
+-                Gemini API key to keep going for free.
+-              </p>
+-            </div>
+-
+-            {/* CTA — Pro (placeholder) */}
+-            <button
+-              disabled
+-              className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold text-sm opacity-80 cursor-not-allowed"
+-            >
+-              <Sparkles className="w-4 h-4" />
+-              Upgrade to Pro — Coming Soon
+-            </button>
+-
+-            {/* CTA — Own key (placeholder) */}
+-            <button
+-              disabled
+-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-white/10 text-slate-400 text-xs font-mono hover:border-white/20 transition-colors cursor-not-allowed"
+-            >
+-              Use my own API key — Coming Soon
+-            </button>
+-          </>
+-        )}
+-      </motion.div>
+-    </motion.div>
+-  );
+-}
+diff --git a/components/analyze/DoctorPanel.tsx b/components/analyze/DoctorPanel.tsx
+index c1bccd9..214e7e2 100644
+--- a/components/analyze/DoctorPanel.tsx
++++ b/components/analyze/DoctorPanel.tsx
+@@ -8,7 +8,6 @@ import dynamic from "next/dynamic";
+ import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+ import { RepoData } from "@/lib/types/analyze";
+ import SkeletonLoader from "@/components/analyze/SkeletonLoader";
+-import AiGate from "@/components/analyze/AiGate";
+ 
+ const DebugInterface = dynamic(
+   () => import("@/components/debug/DebugInterface"),
+@@ -19,7 +18,6 @@ interface DoctorPanelProps {
+   data: RepoData;
+   source: string | null;
+   onOpenChat: () => void;
+-  aiGateState: "free" | "login-required" | "limit-reached" | null;
+   isPro: boolean;
+   diagnosticCount: number;
+ }
+@@ -28,7 +26,6 @@ export default function DoctorPanel({
+   data,
+   source,
+   onOpenChat,
+-  aiGateState,
+   isPro,
+   diagnosticCount,
+ }: DoctorPanelProps) {
+@@ -37,11 +34,6 @@ export default function DoctorPanel({
+       ? "Local.zip Codebase"
+       : `https://github.com/${data.owner}/${data.repo}`;
+ 
+-  const githubRepoUrl =
+-    source === "local"
+-      ? undefined
+-      : `https://github.com/${data.owner}/${data.repo}`;
+-
+   return (
+     <motion.div
+       key="doctor"
+@@ -65,18 +57,6 @@ export default function DoctorPanel({
+                   diagnosticCount={diagnosticCount}
+                 />
+               </ErrorBoundary>
+-
+-              {(aiGateState === "login-required" ||
+-                aiGateState === "limit-reached") && (
+-                <AiGate
+-                  state={
+-                    aiGateState === "login-required"
+-                      ? "auth_required"
+-                      : "limit_reached"
+-                  }
+-                  repoUrl={githubRepoUrl}
+-                />
+-              )}
+             </div>
+ 
+             <motion.button
+diff --git a/hooks/analyze/useAiStream.ts b/hooks/analyze/useAiStream.ts
+index 8671c76..b32ba63 100644
+--- a/hooks/analyze/useAiStream.ts
++++ b/hooks/analyze/useAiStream.ts
+@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
+ import { RepoData } from "@/lib/types/analyze";
+ 
+ interface AiStreamInput {
++  /** Pass from /api/analyze for this autopsy's AI summary. */
++  aiTicket?: string;
+   owner: string;
+   branch?: string; // commit SHA of the analysed snapshot
+   repo: string;
+@@ -16,13 +18,9 @@ interface AiStreamInput {
+   analysis: RepoData["analysis"] | null;
+ }
+ 
+-// Gate states the UI needs to react to
+-export type AiGateState = "auth_required" | "limit_reached" | null;
+-
+ interface UseAiStreamReturn {
+   aiAnalysis: Record<string, unknown> | null;
+   isAiStreaming: boolean;
+-  aiGateState: AiGateState;
+   aiError: string | null;
+ }
+ 
+@@ -33,16 +31,12 @@ export function useAiStream(
+   const [aiError, setAiError] = useState<string | null>(null);
+   const [aiAnalysis, setAiAnalysis] = useState<Record<string, unknown> | null>(null);
+   const [isAiStreaming, setIsAiStreaming] = useState(false);
+-  const [aiGateState, setAiGateState] = useState<AiGateState>(null);
+ 
+   useEffect(() => {
+     if (!swrData || swrData.analysis !== null || isAiStreaming || aiAnalysis) {
+       return;
+     }
+ 
+-    // Don't retry if we already know the gate is closed
+-    if (aiGateState) return;
+-
+     setIsAiStreaming(true);
+     setAiError(null);
+ 
+@@ -52,6 +46,7 @@ export function useAiStream(
+           method: "POST",
+           headers: { "Content-Type": "application/json" },
+           body: JSON.stringify({
++            aiTicket: swrData.aiTicket,
+             repoUrl,
+             commitSha: swrData.branch,
+             repoName: `${swrData.owner}/${swrData.repo}`,
+@@ -64,14 +59,10 @@ export function useAiStream(
+           }),
+         });
+ 
+-        // ── Handle gate responses ───────────────────────────────────────────
+-        if (res.status === 401) {
+-          setAiGateState("auth_required");
+-          return;
+-        }
+-
+-        if (res.status === 402) {
+-          setAiGateState("limit_reached");
++        // ── Handle refusals ─────────────────────────────────────────────────
++        // The autopsy's pass for this summary expired (30 min) or was used up.
++        if (res.status === 403) {
++          setAiError("This page's AI summary has expired. Reload the page to run the autopsy again.");
+           return;
+         }
+ 
+@@ -132,5 +123,5 @@ export function useAiStream(
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [swrData]);
+ 
+-  return { aiAnalysis, isAiStreaming, aiGateState, aiError };
++  return { aiAnalysis, isAiStreaming, aiError };
+ }
+\ No newline at end of file
+diff --git a/hooks/analyze/useAnalyzeData.ts b/hooks/analyze/useAnalyzeData.ts
+index 1c14d15..4f55028 100644
+--- a/hooks/analyze/useAnalyzeData.ts
++++ b/hooks/analyze/useAnalyzeData.ts
+@@ -20,7 +20,6 @@ interface UseAnalyzeDataReturn {
+   error: string | null;
+   isRateLimit: boolean;
+   isAiStreaming: boolean;
+-  aiGateState: "free" | "login-required" | "limit-reached" | null;
+ }
+ 
+ /**
+@@ -83,7 +82,7 @@ export function useAnalyzeData({
+   // Pass swrData to the stream hook. It self-guards and will only open a
+   // stream when `swrData.analysis === null`.
+ 
+-  const { aiAnalysis, isAiStreaming, aiGateState, aiError } = useAiStream(
++  const { aiAnalysis, isAiStreaming, aiError } = useAiStream(
+     isLocal ? null : swrData,
+     repoUrl,
+   );
+@@ -162,10 +161,5 @@ export function useAnalyzeData({
+     error,
+     isRateLimit,
+     isAiStreaming,
+-    aiGateState: isLocal ? null : aiGateState === "auth_required"
+-      ? "login-required"
+-      : aiGateState === "limit_reached"
+-        ? "limit-reached"
+-        : "free",
+   };
+ }
+\ No newline at end of file
+diff --git a/lib/__tests__/ai-ticket.test.ts b/lib/__tests__/ai-ticket.test.ts
+new file mode 100644
+index 0000000..2ad1bb4
+--- /dev/null
++++ b/lib/__tests__/ai-ticket.test.ts
+@@ -0,0 +1,62 @@
++// lib/__tests__/ai-ticket.test.ts
++import { AI_TICKET_TTL_MS, issueAiTicket, readAiTicket, ticketCovers } from "../ai-ticket";
++
++const originalEnv = process.env;
++
++beforeEach(() => {
++  process.env = { ...originalEnv, SUPABASE_SERVICE_KEY: "test-service-key" };
++  delete process.env.AI_TICKET_SECRET;
++});
++
++afterAll(() => {
++  process.env = originalEnv;
++});
++
++describe("AI passes from /api/analyze", () => {
++  it("covers the repo and commit it was issued for, signed in or not", () => {
++    const anon = readAiTicket(issueAiTicket({ repoName: "Harsh-Space/Skillo", commitSha: "abc123" }));
++    expect(anon).not.toBeNull();
++    expect(ticketCovers(anon!, { repoName: "harsh-space/skillo", commitSha: "abc123" })).toBe(true);
++    // A signed-out pass still works if the visitor signs in on the way.
++    expect(ticketCovers(anon!, { repoName: "harsh-space/skillo", commitSha: "abc123", userId: "u1" })).toBe(true);
++
++    const mine = readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c", userId: "u1" }));
++    expect(ticketCovers(mine!, { repoName: "a/b", commitSha: "c", userId: "u1" })).toBe(true);
++  });
++
++  it("doesn't cover another repo, another commit or another user", () => {
++    const t = readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c", userId: "u1" }))!;
++    expect(ticketCovers(t, { repoName: "a/other", commitSha: "c", userId: "u1" })).toBe(false);
++    expect(ticketCovers(t, { repoName: "a/b", commitSha: "d", userId: "u1" })).toBe(false);
++    expect(ticketCovers(t, { repoName: "a/b", commitSha: "c", userId: "u2" })).toBe(false);
++    expect(ticketCovers(t, { repoName: "a/b", commitSha: "c" })).toBe(false);
++    expect(ticketCovers(t, { repoName: undefined, commitSha: "c", userId: "u1" })).toBe(false);
++  });
++
++  it("refuses expired, altered, foreign and malformed passes", () => {
++    const now = 1_000_000;
++    const token = issueAiTicket({ repoName: "a/b", commitSha: "c" }, now);
++    expect(readAiTicket(token, now + AI_TICKET_TTL_MS - 1)).not.toBeNull();
++    expect(readAiTicket(token, now + AI_TICKET_TTL_MS)).toBeNull();
++
++    const [payload, sig] = token.split(".");
++    const forged = Buffer.from(JSON.stringify({ r: "x/y", c: "c", u: null, exp: now + 1e9, j: "j" })).toString("base64url");
++    expect(readAiTicket(`${forged}.${sig}`, now)).toBeNull();
++    expect(readAiTicket(`${payload}.${sig}x`, now)).toBeNull();
++    expect(readAiTicket(`${payload}.${sig}.extra`, now)).toBeNull();
++
++    // Signed with another key (another deployment) doesn't pass.
++    process.env.AI_TICKET_SECRET = "another-key";
++    expect(readAiTicket(token, now)).toBeNull();
++
++    for (const bad of [undefined, null, 42, "", "nodot", "a.b", "x".repeat(2000)]) {
++      expect(readAiTicket(bad, now)).toBeNull();
++    }
++  });
++
++  it("gives each pass its own id, so uses are counted per autopsy", () => {
++    const a = readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c" }))!;
++    const b = readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c" }))!;
++    expect(a.j).not.toBe(b.j);
++  });
++});
+diff --git a/lib/ai-ticket.ts b/lib/ai-ticket.ts
+new file mode 100644
+index 0000000..4ad0a6f
+--- /dev/null
++++ b/lib/ai-ticket.ts
+@@ -0,0 +1,83 @@
++// lib/ai-ticket.ts
++//
++// The AI summary is part of an autopsy, so it follows the autopsy's limits
++// (3 a day signed out, 5 a day free, 100 a day on Specialist), which
++// /api/analyze already enforces. /api/analyze hands out this pass with each
++// result, and /api/ai only answers for a repo and commit that hold one. That
++// keeps /api/ai from being used as a free LLM endpoint on its own.
++
++import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
++
++export interface AiTicket {
++  /** owner/repo, lower case */
++  r: string;
++  /** Commit SHA of the analysed snapshot */
++  c: string;
++  /** Signed-in user it was issued to, or null for a signed-out visitor */
++  u: string | null;
++  /** Expiry, ms since the epoch */
++  exp: number;
++  /** Ticket id, to count its uses */
++  j: string;
++}
++
++/** Long enough to read the page and reload once; a new autopsy gets a new pass. */
++export const AI_TICKET_TTL_MS = 30 * 60 * 1000;
++/** One summary, plus one retry if the stream was cut off. */
++export const AI_TICKET_MAX_USES = 2;
++
++function secret(): string {
++  const own = process.env.AI_TICKET_SECRET;
++  if (own) return own;
++  // No extra setting to add: derive a key of its own from a server secret that is always set.
++  const base = process.env.SUPABASE_SERVICE_KEY;
++  if (!base) throw new Error("Set AI_TICKET_SECRET (or SUPABASE_SERVICE_KEY) to sign AI passes.");
++  return createHmac("sha256", base).update("codeautopsy:ai-ticket:v1").digest("hex");
++}
++
++function sign(payload: string): string {
++  return createHmac("sha256", secret()).update(payload).digest("base64url");
++}
++
++export function issueAiTicket(
++  { repoName, commitSha, userId }: { repoName: string; commitSha: string; userId?: string | null },
++  now = Date.now(),
++): string {
++  const ticket: AiTicket = {
++    r: repoName.toLowerCase(),
++    c: commitSha,
++    u: userId ?? null,
++    exp: now + AI_TICKET_TTL_MS,
++    j: randomBytes(12).toString("base64url"),
++  };
++  const payload = Buffer.from(JSON.stringify(ticket)).toString("base64url");
++  return `${payload}.${sign(payload)}`;
++}
++
++/** The pass if it was signed here and hasn't expired, otherwise null. */
++export function readAiTicket(token: unknown, now = Date.now()): AiTicket | null {
++  if (typeof token !== "string" || token.length > 1000) return null;
++  const [payload, sig, extra] = token.split(".");
++  if (!payload || !sig || extra !== undefined) return null;
++  const expected = Buffer.from(sign(payload));
++  const given = Buffer.from(sig);
++  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
++  try {
++    const t = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as AiTicket;
++    if (typeof t.r !== "string" || typeof t.c !== "string" || typeof t.j !== "string") return null;
++    if (typeof t.exp !== "number" || t.exp <= now) return null;
++    return t;
++  } catch {
++    return null;
++  }
++}
++
++/** Whether the pass covers this request: same repo and commit, and the same user if it was issued to one. */
++export function ticketCovers(
++  t: AiTicket,
++  { repoName, commitSha, userId }: { repoName: unknown; commitSha: unknown; userId?: string | null },
++): boolean {
++  if (typeof repoName !== "string" || typeof commitSha !== "string") return false;
++  if (t.r !== repoName.toLowerCase() || t.c !== commitSha) return false;
++  return t.u === null || t.u === (userId ?? null);
++}
+diff --git a/lib/ai-usage.ts b/lib/ai-usage.ts
+deleted file mode 100644
+index 32bdd2d..0000000
+--- a/lib/ai-usage.ts
++++ /dev/null
+@@ -1,56 +0,0 @@
+-import { SupabaseClient } from "@supabase/supabase-js";
+-
+-export const AI_FREE_LIMIT = 3;
+-
+-const ADMIN_EMAILS = [
+-  "sidhantkumar431@gmail.com",
+-  "sidhantkumar0707@gmail.com",
+-];
+-
+-export async function getAiUsageCount(
+-  supabase: SupabaseClient,
+-  userId: string,
+-): Promise<number> {
+-  const { count, error } = await supabase
+-    .from("ai_usage")
+-    .select("*", { count: "exact", head: true })
+-    .eq("user_id", userId);
+-
+-  if (error) {
+-    console.error("[ai-usage] Error fetching count:", error.message);
+-    return 0;
+-  }
+-
+-  return count ?? 0;
+-}
+-
+-export async function checkAiUsageLimit(
+-  supabase: SupabaseClient,
+-  userId: string,
+-  userEmail?: string,
+-): Promise<{ allowed: boolean; used: number; limit: number }> {
+-  if (userEmail && ADMIN_EMAILS.includes(userEmail)) {
+-    return { allowed: true, used: 0, limit: AI_FREE_LIMIT };
+-  }
+-
+-  const used = await getAiUsageCount(supabase, userId);
+-  return {
+-    allowed: used < AI_FREE_LIMIT,
+-    used,
+-    limit: AI_FREE_LIMIT,
+-  };
+-}
+-
+-export async function insertAiUsage(
+-  supabase: SupabaseClient,
+-  userId: string,
+-  repoUrl: string,
+-): Promise<void> {
+-  const { error } = await supabase
+-    .from("ai_usage")
+-    .insert({ user_id: userId, repo_url: repoUrl });
+-
+-  if (error) {
+-    console.error("[ai-usage] Error inserting usage:", error.message);
+-  }
+-}
+\ No newline at end of file
+diff --git a/lib/constants.ts b/lib/constants.ts
+index 94b7a8b..925bbf6 100644
+--- a/lib/constants.ts
++++ b/lib/constants.ts
+@@ -9,4 +9,3 @@ export const FREE_DAILY_LIMIT      = 5;
+ export const PRO_DAILY_LIMIT       = 100;
+ export const FREE_DIAGNOSTIC_LIMIT = 3;
+ export const PRO_DIAGNOSTIC_LIMIT  = 999999;
+-export const AI_FREE_LIMIT         = 3;
+\ No newline at end of file
+diff --git a/lib/ratelimit.ts b/lib/ratelimit.ts
+index 78751f2..2d5c919 100644
+--- a/lib/ratelimit.ts
++++ b/lib/ratelimit.ts
+@@ -39,4 +39,12 @@ export const ratelimitPro = new Ratelimit({
+   limiter: Ratelimit.slidingWindow(100, "24 h"), 
+   analytics: true,
+   prefix: "@upstash/ratelimit/pro",
++});
++
++// Doctor diagnoses for signed-out visitors, per IP (signed-in users are counted in debug_analyses).
++export const ratelimitDebugAnon = new Ratelimit({
++  redis: redis,
++  limiter: Ratelimit.slidingWindow(3, "24 h"),
++  analytics: true,
++  prefix: "@upstash/ratelimit/debug_anon",
+ });
+\ No newline at end of file
+diff --git a/lib/types/analyze.ts b/lib/types/analyze.ts
+index f2d8223..aed3f90 100644
+--- a/lib/types/analyze.ts
++++ b/lib/types/analyze.ts
+@@ -22,6 +22,8 @@ export interface Analysis {
+ }
+ 
+ export interface RepoData {
++  /** From /api/analyze: lets /api/ai write this autopsy's AI summary (lib/ai-ticket.ts). */
++  aiTicket?: string;
+   owner: string;
+   repo: string;
+   description: string;
+diff --git a/lib/usage.ts b/lib/usage.ts
+index 8cce81b..d146f0d 100644
+--- a/lib/usage.ts
++++ b/lib/usage.ts
+@@ -7,37 +7,14 @@ import {
+   PRO_DAILY_LIMIT,
+   FREE_DIAGNOSTIC_LIMIT,
+   PRO_DIAGNOSTIC_LIMIT,
+-  AI_FREE_LIMIT,
+ } from "@/lib/constants";
+ 
+ export function isAdmin(userEmail?: string): boolean {
+   return !!userEmail && ADMIN_EMAILS.includes(userEmail);
+ }
+ 
+-export async function getAiUsageCount(
+-  supabase: SupabaseClient,
+-  userId: string
+-): Promise<number> {
+-  const { count, error } = await supabase
+-    .from("ai_usage")
+-    .select("*", { count: "exact", head: true })
+-    .eq("user_id", userId);
+-
+-  if (error) console.error("[ai-usage] Error fetching count:", error.message);
+-  return count ?? 0;
+-}
+-
+-export async function checkAiUsageLimit(
+-  supabase: SupabaseClient,
+-  userId: string,
+-  userEmail?: string
+-): Promise<{ allowed: boolean; used: number; limit: number }> {
+-  if (isAdmin(userEmail)) return { allowed: true, used: 0, limit: AI_FREE_LIMIT };
+-
+-  const used = await getAiUsageCount(supabase, userId);
+-  return { allowed: used < AI_FREE_LIMIT, used, limit: AI_FREE_LIMIT };
+-}
+-
++// The AI summary comes with each autopsy, under the autopsy limits (see
++// lib/ai-ticket.ts); this only keeps a record of who used it.
+ export async function insertAiUsage(
+   supabase: SupabaseClient,
+   userId: string,
