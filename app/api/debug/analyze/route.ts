@@ -11,6 +11,7 @@ import { fetchMissingFiles, extractLineContext } from "@/lib/debug/file-fetcher"
 import { getCachedDebug, cacheDebug, hashStackTrace } from "@/lib/debug/cache";
 import { applyDebugHeuristics, calculateConfidence, requiresRuntimeCheck } from "@/lib/debug/heuristics";
 import { parseRepoUrl } from "@/lib/github";
+import { ratelimitDebugAnon } from "@/lib/ratelimit";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -127,6 +128,17 @@ export async function POST(req: NextRequest) {
       } else if ((count ?? 0) >= DAILY_LIMIT) {
         return NextResponse.json(
           { error: `Daily limit of ${DAILY_LIMIT} diagnoses reached. Try again tomorrow.` },
+          { status: 429 }
+        );
+      }
+    } else {
+      // Signed-out visitors were kept out of the Doctor only by the old AI sign-in
+      // overlay; they get the same daily number, counted per IP.
+      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+      const { success } = await ratelimitDebugAnon.limit(ip);
+      if (!success) {
+        return NextResponse.json(
+          { error: `Daily limit of ${DAILY_LIMIT} diagnoses reached. Sign in or try again tomorrow.` },
           { status: 429 }
         );
       }

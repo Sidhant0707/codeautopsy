@@ -346,12 +346,13 @@ All environment variables the code reads, grouped by feature. Only the **Core** 
 <details>
 <summary><b>AI models and chat</b></summary>
 
-| Variable                       | Default                            | What it's for                       |
-| ------------------------------ | ---------------------------------- | ----------------------------------- |
-| `GROQ_MODEL_PRIMARY`           | `openai/gpt-oss-120b`              | main analysis model                 |
-| `GROQ_MODEL_FAST`              | `openai/gpt-oss-20b`               | fast model (chat on free plan)      |
-| `GEMINI_API_KEY`               | –                                  | embeddings for Repo Chat            |
-| `INGEST_URL`, `INGEST_API_KEY` | `http://localhost:3000/api/ingest` | optional LLM tracing with `0xtrace` |
+| Variable                       | Default                             | What it's for                                                                                        |
+| ------------------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GROQ_MODEL_PRIMARY`           | `openai/gpt-oss-120b`               | main analysis model                                                                                  |
+| `GROQ_MODEL_FAST`              | `openai/gpt-oss-20b`                | fast model (chat on free plan)                                                                       |
+| `GEMINI_API_KEY`               | –                                   | embeddings for Repo Chat                                                                             |
+| `INGEST_URL`, `INGEST_API_KEY` | `http://localhost:3000/api/ingest`  | optional LLM tracing with `0xtrace`                                                                  |
+| `AI_TICKET_SECRET`             | derived from `SUPABASE_SERVICE_KEY` | signs the pass each autopsy gives its AI summary, so `/api/ai` only answers for a repo just analysed |
 
 </details>
 

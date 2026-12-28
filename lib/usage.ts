@@ -7,37 +7,14 @@ import {
   PRO_DAILY_LIMIT,
   FREE_DIAGNOSTIC_LIMIT,
   PRO_DIAGNOSTIC_LIMIT,
-  AI_FREE_LIMIT,
 } from "@/lib/constants";
 
 export function isAdmin(userEmail?: string): boolean {
   return !!userEmail && ADMIN_EMAILS.includes(userEmail);
 }
 
-export async function getAiUsageCount(
-  supabase: SupabaseClient,
-  userId: string
-): Promise<number> {
-  const { count, error } = await supabase
-    .from("ai_usage")
-    .select("*", { count: "exact", head: true })
-    .eq("user_id", userId);
-
-  if (error) console.error("[ai-usage] Error fetching count:", error.message);
-  return count ?? 0;
-}
-
-export async function checkAiUsageLimit(
-  supabase: SupabaseClient,
-  userId: string,
-  userEmail?: string
-): Promise<{ allowed: boolean; used: number; limit: number }> {
-  if (isAdmin(userEmail)) return { allowed: true, used: 0, limit: AI_FREE_LIMIT };
-
-  const used = await getAiUsageCount(supabase, userId);
-  return { allowed: used < AI_FREE_LIMIT, used, limit: AI_FREE_LIMIT };
-}
-
+// The AI summary comes with each autopsy, under the autopsy limits (see
+// lib/ai-ticket.ts); this only keeps a record of who used it.
 export async function insertAiUsage(
   supabase: SupabaseClient,
   userId: string,
