@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
-import { checkUsageLimit } from "@/lib/usage";
+import { checkAutopsyLimit } from "@/lib/usage";
 import { getFileContributors } from "@/lib/github/pr-fetcher";
 import { GROQ_MODELS, reasoningParams, PR_DIFF_MAX_CHARS } from "@/lib/ai/groq";
 
@@ -45,10 +45,11 @@ export async function POST(req: Request) {
     const isPro = profile?.plan_tier === "pro";
 
     if (!isPro) {
-      const isUnderLimit = await checkUsageLimit(supabase, user.id, user.email);
-      if (!isUnderLimit)
+      // Scanning the same PR again today doesn't count again.
+      const usage = await checkAutopsyLimit(supabase, user.id, user.email, { pr: `${owner}/${repo}#${prNumber}` });
+      if (!usage.allowed)
         return NextResponse.json(
-          { error: "RATE_LIMIT_REACHED", message: "Daily limit of 10 scans reached. Please upgrade to the Specialist tier to continue." },
+          { error: "RATE_LIMIT_REACHED", message: `Daily limit of ${usage.limit} scans reached. Please upgrade to the Specialist tier to continue.` },
           { status: 429 },
         );
     }

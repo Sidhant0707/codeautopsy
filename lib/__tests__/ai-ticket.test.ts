@@ -1,5 +1,5 @@
 // lib/__tests__/ai-ticket.test.ts
-import { AI_TICKET_TTL_MS, issueAiTicket, readAiTicket, ticketCovers } from "../ai-ticket";
+import { AI_TICKET_TTL_MS, issueAiTicket, readAiTicket, sharedSummaryKey, ticketCovers } from "../ai-ticket";
 
 const originalEnv = process.env;
 
@@ -52,6 +52,17 @@ describe("AI passes from /api/analyze", () => {
     for (const bad of [undefined, null, 42, "", "nodot", "a.b", "x".repeat(2000)]) {
       expect(readAiTicket(bad, now)).toBeNull();
     }
+  });
+
+  it("shares summaries of public repos only, by repo and commit", () => {
+    const pub = readAiTicket(issueAiTicket({ repoName: "A/B", commitSha: "c1", isPrivate: false }))!;
+    const other = readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c1", userId: "u2", isPrivate: false }))!;
+    expect(sharedSummaryKey(pub)).toBe("ai-summary:v1:a/b:c1");
+    expect(sharedSummaryKey(other)).toBe(sharedSummaryKey(pub));
+
+    expect(sharedSummaryKey(readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c1", isPrivate: true }))!)).toBeNull();
+    // Not told it's public: treated as private.
+    expect(sharedSummaryKey(readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c1" }))!)).toBeNull();
   });
 
   it("gives each pass its own id, so uses are counted per autopsy", () => {

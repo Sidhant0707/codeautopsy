@@ -19,6 +19,8 @@ export interface AiTicket {
   exp: number;
   /** Ticket id, to count its uses */
   j: string;
+  /** A public repo, so its summary may be shared with anyone analysing the same commit */
+  pub?: boolean;
 }
 
 /** Long enough to read the page and reload once; a new autopsy gets a new pass. */
@@ -40,7 +42,7 @@ function sign(payload: string): string {
 }
 
 export function issueAiTicket(
-  { repoName, commitSha, userId }: { repoName: string; commitSha: string; userId?: string | null },
+  { repoName, commitSha, userId, isPrivate }: { repoName: string; commitSha: string; userId?: string | null; isPrivate?: boolean },
   now = Date.now(),
 ): string {
   const ticket: AiTicket = {
@@ -49,6 +51,8 @@ export function issueAiTicket(
     u: userId ?? null,
     exp: now + AI_TICKET_TTL_MS,
     j: randomBytes(12).toString("base64url"),
+    // Only when the analysis said so: unknown counts as private.
+    pub: isPrivate === false,
   };
   const payload = Buffer.from(JSON.stringify(ticket)).toString("base64url");
   return `${payload}.${sign(payload)}`;
@@ -71,6 +75,18 @@ export function readAiTicket(token: unknown, now = Date.now()): AiTicket | null 
     return null;
   }
 }
+
+/**
+ * Where a public repo's summary is kept for everyone, by repo and commit. The same
+ * snapshot gets the same summary, so a reload or another visitor costs no LLM call.
+ * Private repos get null: their summaries stay on the user's own analysis row.
+ */
+export function sharedSummaryKey(t: AiTicket): string | null {
+  return t.pub === true ? `ai-summary:v1:${t.r}:${t.c}` : null;
+}
+
+/** How long a shared summary is kept. */
+export const SHARED_SUMMARY_TTL_S = 30 * 24 * 3600;
 
 /** Whether the pass covers this request: same repo and commit, and the same user if it was issued to one. */
 export function ticketCovers(
