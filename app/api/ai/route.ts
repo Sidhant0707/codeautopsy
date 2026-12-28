@@ -3,11 +3,36 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { insertAiUsage } from "@/lib/usage";
-import { AI_TICKET_MAX_USES, AI_TICKET_TTL_MS, readAiTicket, ticketCovers } from "@/lib/ai-ticket";
+import {
+  AI_TICKET_MAX_USES,
+  AI_TICKET_TTL_MS,
+  SHARED_SUMMARY_TTL_S,
+  readAiTicket,
+  sharedSummaryKey,
+  ticketCovers,
+} from "@/lib/ai-ticket";
 import { redis } from "@/lib/ratelimit";
 import { APIError } from "openai";
 
 export const runtime = "nodejs";
+
+const STREAM_HEADERS = {
+  "Content-Type": "text/plain; charset=utf-8",
+  "Cache-Control": "no-cache",
+  "Connection": "keep-alive",
+};
+
+/** A stored summary, sent the same way as a live one. */
+function storedSummary(text: string): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(text));
+      controller.close();
+    },
+  });
+  return new Response(stream, { headers: STREAM_HEADERS });
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -69,27 +94,9 @@ export async function POST(req: NextRequest) {
 
       if (cached?.ai_response) {
         console.log("[ai] Cache hit — returning stored response, 0 tokens spent");
-        const encoder = new TextEncoder();
-        const cachedStream = new ReadableStream({
-          start(controller) {
-            controller.enqueue(
-              encoder.encode(
-                typeof cached.ai_response === "string"
-                  ? cached.ai_response
-                  : JSON.stringify(cached.ai_response),
-              ),
-            );
-            controller.close();
-          },
-        });
-
-        return new Response(cachedStream, {
-          headers: {
-            "Content-Type": "text/plain; charset=utf-8",
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-          },
-        });
+        return storedSummary(
+          typeof cached.ai_response === "string" ? cached.ai_response : JSON.stringify(cached.ai_response),
+        );
       }
     }
 
@@ -98,6 +105,24 @@ export async function POST(req: NextRequest) {
     if (!ticket || !ticketCovers(ticket, { repoName, commitSha, userId: user?.id })) {
       return NextResponse.json({ error: "AI_TICKET_INVALID" }, { status: 403 });
     }
+
+    // ── 5. A public repo's summary for this commit, from anyone's earlier autopsy
+    // (a reload, or another visitor). Costs no LLM call and doesn't use up the pass.
+    const sharedKey = sharedSummaryKey(ticket);
+    if (sharedKey) {
+      try {
+        // Upstash parses stored JSON on the way out; turn it back into text.
+        const hit = await redis.get<unknown>(sharedKey);
+        const text = typeof hit === "string" ? hit : hit != null ? JSON.stringify(hit) : null;
+        if (text) {
+          console.log("[ai] Shared summary hit — 0 tokens spent");
+          return storedSummary(text);
+        }
+      } catch (err) {
+        console.error("[ai] Couldn't read the shared summary:", err);
+      }
+    }
+
     try {
       const key = `ai-ticket:${ticket.j}`;
       const uses = await redis.incr(key);
@@ -124,27 +149,36 @@ export async function POST(req: NextRequest) {
     // ── 7. Tee the stream: client gets it live, we accumulate to cache ────────
     const [clientStream, storeStream] = responseStream.body!.tee();
 
-    // Background: accumulate the full response and store it for this commit.
-    // after() keeps the serverless function alive until the work finishes.
-    // Stored on the signed-in user's own analysis row (signed-out rows aren't looked up).
-    if (user && repoUrl && commitSha) {
+    // Background: accumulate the full response and store it for this commit:
+    // on the signed-in user's own analysis row, and for a public repo also under
+    // the shared key. after() keeps the serverless function alive until it's done.
+    const storeOnRow = !!(user && repoUrl && commitSha);
+    if (storeOnRow || sharedKey) {
       after(
         (async () => {
           try {
             const fullResponse = await new Response(storeStream).text();
             JSON.parse(fullResponse); // never cache an incomplete answer
 
-            const { data: updated, error } = await supabase
-              .from("analyses")
-              .update({ ai_response: fullResponse })
-              .eq("repo_url", repoUrl)
-              .eq("user_id", user.id)
-              .eq("commit_sha", commitSha)
-              .select("id");
+            if (sharedKey) {
+              await redis
+                .set(sharedKey, fullResponse, { ex: SHARED_SUMMARY_TTL_S })
+                .catch((err) => console.error("[ai] Shared summary store failed:", err));
+            }
 
-            if (error) console.error("[ai] Cache store failed:", error.message);
-            else if (!updated?.length) console.warn("[ai] Cache store matched no rows");
-            else console.log("[ai] AI response cached for future calls");
+            if (user && storeOnRow) {
+              const { data: updated, error } = await supabase
+                .from("analyses")
+                .update({ ai_response: fullResponse })
+                .eq("repo_url", repoUrl)
+                .eq("user_id", user.id)
+                .eq("commit_sha", commitSha)
+                .select("id");
+
+              if (error) console.error("[ai] Cache store failed:", error.message);
+              else if (!updated?.length) console.warn("[ai] Cache store matched no rows");
+              else console.log("[ai] AI response cached for future calls");
+            }
           } catch (err) {
             console.error("[ai] Cache store threw:", err);
           }
@@ -165,13 +199,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return new Response(clientStream, {
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-cache",
-        "Connection": "keep-alive",
-      },
-    });
+    return new Response(clientStream, { headers: STREAM_HEADERS });
   } catch (error) {
     console.error("AI Streaming Error:", error);
     // Surface provider throttling distinctly from genuine server faults

@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase-server";
-import { ratelimitFree, ratelimitAuth } from "@/lib/ratelimit";
+import { ratelimitFree, ratelimitAuth, ratelimitPro } from "@/lib/ratelimit";
 import { getUsageCount } from "@/lib/usage";
 import { isAdmin } from "@/lib/usage";
 import {
@@ -41,9 +41,11 @@ export async function GET() {
     const isPro     = profile?.plan_tier === "pro";
     const maxTokens = isPro ? PRO_DAILY_LIMIT : FREE_DAILY_LIMIT;
 
-    const limitState  = await ratelimitAuth.getRemaining(userId);
+    // The same bucket /api/analyze uses for this plan (the free one holds 10, not 100).
+    const limitState  = await (isPro ? ratelimitPro : ratelimitAuth).getRemaining(userId);
     const rlRemaining = limitState ? limitState.remaining : maxTokens;
 
+    // Distinct repos and PRs today: re-runs and reloads aren't counted.
     const dbUsage     = await getUsageCount(supabase, userId);
     const dbRemaining = Math.max(0, maxTokens - dbUsage);
 

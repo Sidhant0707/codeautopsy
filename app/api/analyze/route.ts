@@ -5,10 +5,10 @@
 export const runtime = "nodejs";
 
 import { NextRequest, NextResponse } from "next/server";
-import { ratelimitAuth, ratelimitFree, ratelimitPro } from "@/lib/ratelimit";
+import { ratelimitAuth, ratelimitFree, ratelimitPro, ratelimitRepeat, redis } from "@/lib/ratelimit";
 import { cookies, headers } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
-import { checkUsageLimit, isAdmin } from "@/lib/usage";
+import { checkAutopsyLimit, isAdmin, markRanToday, ranToday, type AutopsyCheck } from "@/lib/usage";
 import { GitHubAuthError, parseRepoUrl } from "@/lib/github";
 import {
   INSTALL_APP_MESSAGE,
@@ -125,10 +125,17 @@ export async function POST(req: NextRequest) {
     }
   );
 
+  // Each repo counts once a day per visitor; running it again (or reloading the
+  // page) is a repeat, which doesn't use up the daily limit.
+  const parsedRepo = !isLocal && repoUrl ? parseRepoUrl(repoUrl) : null;
+  const repoKey = parsedRepo ? `${parsedRepo.owner}/${parsedRepo.repo}`.toLowerCase() : null;
+
   let session  = null;
   let authUser = null;
   let isAuthor = false;
   let isPro    = false;
+  let usage: AutopsyCheck | null = null;
+  let repeat   = false;
 
   try {
     const { data: { session: s } } = await supabase.auth.getSession();
@@ -150,8 +157,10 @@ export async function POST(req: NextRequest) {
 
           isPro = profile?.plan_tier === "pro";
 
-          const isUnderLimit = await checkUsageLimit(supabase, user.id, user.email);
-          if (!isUnderLimit) {
+          usage = await checkAutopsyLimit(supabase, user.id, user.email, { repo: repoKey });
+          // Also a repeat: a run today that saved nothing (private repo, or it failed).
+          repeat = usage.repeat || (!!repoKey && (await ranToday(redis, user.id, repoKey)));
+          if (!usage.allowed && !repeat) {
             return NextResponse.json(
               { error: "RATE_LIMIT_REACHED", message: "Daily limit reached." },
               { status: 429 },
@@ -169,9 +178,13 @@ export async function POST(req: NextRequest) {
   // ── 4. Rate limiting ───────────────────────────────────────────────────────
   if (!isAuthor) {
     const identifier = userId ?? ip;
+    if (!userId && repoKey) repeat = await ranToday(redis, ip, repoKey);
 
-    // Pro users get a higher Upstash bucket, anon users get IP-based free bucket
-    const limiter = !userId
+    // A repeat uses the reload cap, not the day's autopsies. Otherwise pro users
+    // get a higher Upstash bucket, anon users the IP-based free bucket.
+    const limiter = repeat
+      ? ratelimitRepeat
+      : !userId
       ? ratelimitFree
       : isPro
       ? ratelimitPro
@@ -181,10 +194,17 @@ export async function POST(req: NextRequest) {
 
     if (!success) {
       return NextResponse.json(
-        { error: "RATE_LIMIT_REACHED", message: "Limit reached.", limit, remaining, reset },
+        {
+          error: "RATE_LIMIT_REACHED",
+          message: repeat ? "This repo was re-run too many times today." : "Limit reached.",
+          limit,
+          remaining,
+          reset,
+        },
         { status: 429 },
       );
     }
+    if (repoKey) await markRanToday(redis, identifier, repoKey);
   }
 
   // ── 5. GitHub token resolution ─────────────────────────────────────────────
@@ -196,7 +216,6 @@ export async function POST(req: NextRequest) {
       ? session.provider_token
       : process.env.GITHUB_FALLBACK_TOKEN;
 
-  const parsedRepo = !isLocal && repoUrl ? parseRepoUrl(repoUrl) : null;
   if (parsedRepo) {
     const access = await resolveRepoAccess(parsedRepo.owner, parsedRepo.repo, {
       githubUserId: githubUserIdOf(authUser),
@@ -263,11 +282,14 @@ export async function POST(req: NextRequest) {
               },
         });
 
-        // ── Always insert a new row for logged-in users so the dashboard
-        //    reflects every analysis, even re-runs of cached repos.
+        // ── Insert a row for logged-in users so the dashboard reflects every
+        //    analysis, including re-runs of repos cached on an earlier day.
         //    For cached results, re-use the cached result_json so no
-        //    re-processing is needed but the timestamp is always fresh.
-        if (!isLocal && userId && mayStore(result)) {
+        //    re-processing is needed but the timestamp is fresh.
+        //    A snapshot already saved today adds no row: a reload would
+        //    otherwise save the whole result again each time.
+        const savedToday = !!usage?.today?.commits.has(`${result.owner}/${result.repo}`.toLowerCase() + `@${result.branch}`);
+        if (!isLocal && userId && mayStore(result) && !savedToday) {
           try {
             const { error: insertError } = await supabase.from("analyses").insert({
               repo_url:         repoUrl,
@@ -298,8 +320,9 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // For anonymous users, only insert if result is fresh (original behavior)
-        if (!isLocal && !userId && !result.cached && mayStore(result)) {
+        // For anonymous users, only insert if result is fresh (original behavior),
+        // and not on a repeat: the first run today already saved and embedded it.
+        if (!isLocal && !userId && !result.cached && !repeat && mayStore(result)) {
           try {
             const { error: insertError } = await supabase.from("analyses").insert({
               repo_url:         repoUrl,
@@ -332,7 +355,7 @@ export async function POST(req: NextRequest) {
         // the inserts so it never lands in the stored result.
         const aiTicket = isLocal
           ? undefined
-          : issueAiTicket({ repoName: `${result.owner}/${result.repo}`, commitSha: result.branch, userId });
+          : issueAiTicket({ repoName: `${result.owner}/${result.repo}`, commitSha: result.branch, userId, isPrivate: result.isPrivate });
         safe.send(aiTicket ? { ...result, aiTicket } : result);
         safe.close();
 

@@ -41,6 +41,15 @@ export const ratelimitPro = new Ratelimit({
   prefix: "@upstash/ratelimit/pro",
 });
 
+// Re-running or reloading a repo already counted today: not an autopsy, but capped
+// so reloads can't be used to run the pipeline without limit. Per user or IP.
+export const ratelimitRepeat = new Ratelimit({
+  redis: redis,
+  limiter: Ratelimit.slidingWindow(50, "24 h"),
+  analytics: true,
+  prefix: "@upstash/ratelimit/repeat",
+});
+
 // Doctor diagnoses for signed-out visitors, per IP (signed-in users are counted in debug_analyses).
 export const ratelimitDebugAnon = new Ratelimit({
   redis: redis,

@@ -1,0 +1,732 @@
+diff --git a/app/api/ai/route.ts b/app/api/ai/route.ts
+index e5da3fd..97929ca 100644
+--- a/app/api/ai/route.ts
++++ b/app/api/ai/route.ts
+@@ -3,12 +3,37 @@ import { after, NextRequest, NextResponse } from "next/server";
+ import { cookies } from "next/headers";
+ import { createServerClient } from "@supabase/ssr";
+ import { insertAiUsage } from "@/lib/usage";
+-import { AI_TICKET_MAX_USES, AI_TICKET_TTL_MS, readAiTicket, ticketCovers } from "@/lib/ai-ticket";
++import {
++  AI_TICKET_MAX_USES,
++  AI_TICKET_TTL_MS,
++  SHARED_SUMMARY_TTL_S,
++  readAiTicket,
++  sharedSummaryKey,
++  ticketCovers,
++} from "@/lib/ai-ticket";
+ import { redis } from "@/lib/ratelimit";
+ import { APIError } from "openai";
+ 
+ export const runtime = "nodejs";
+ 
++const STREAM_HEADERS = {
++  "Content-Type": "text/plain; charset=utf-8",
++  "Cache-Control": "no-cache",
++  "Connection": "keep-alive",
++};
++
++/** A stored summary, sent the same way as a live one. */
++function storedSummary(text: string): Response {
++  const encoder = new TextEncoder();
++  const stream = new ReadableStream({
++    start(controller) {
++      controller.enqueue(encoder.encode(text));
++      controller.close();
++    },
++  });
++  return new Response(stream, { headers: STREAM_HEADERS });
++}
++
+ export async function POST(req: NextRequest) {
+   try {
+     // ── 1. Who is asking (signing in is optional) ────────────────────────────
+@@ -69,27 +94,9 @@ export async function POST(req: NextRequest) {
+ 
+       if (cached?.ai_response) {
+         console.log("[ai] Cache hit — returning stored response, 0 tokens spent");
+-        const encoder = new TextEncoder();
+-        const cachedStream = new ReadableStream({
+-          start(controller) {
+-            controller.enqueue(
+-              encoder.encode(
+-                typeof cached.ai_response === "string"
+-                  ? cached.ai_response
+-                  : JSON.stringify(cached.ai_response),
+-              ),
+-            );
+-            controller.close();
+-          },
+-        });
+-
+-        return new Response(cachedStream, {
+-          headers: {
+-            "Content-Type": "text/plain; charset=utf-8",
+-            "Cache-Control": "no-cache",
+-            "Connection": "keep-alive",
+-          },
+-        });
++        return storedSummary(
++          typeof cached.ai_response === "string" ? cached.ai_response : JSON.stringify(cached.ai_response),
++        );
+       }
+     }
+ 
+@@ -98,6 +105,24 @@ export async function POST(req: NextRequest) {
+     if (!ticket || !ticketCovers(ticket, { repoName, commitSha, userId: user?.id })) {
+       return NextResponse.json({ error: "AI_TICKET_INVALID" }, { status: 403 });
+     }
++
++    // ── 5. A public repo's summary for this commit, from anyone's earlier autopsy
++    // (a reload, or another visitor). Costs no LLM call and doesn't use up the pass.
++    const sharedKey = sharedSummaryKey(ticket);
++    if (sharedKey) {
++      try {
++        // Upstash parses stored JSON on the way out; turn it back into text.
++        const hit = await redis.get<unknown>(sharedKey);
++        const text = typeof hit === "string" ? hit : hit != null ? JSON.stringify(hit) : null;
++        if (text) {
++          console.log("[ai] Shared summary hit — 0 tokens spent");
++          return storedSummary(text);
++        }
++      } catch (err) {
++        console.error("[ai] Couldn't read the shared summary:", err);
++      }
++    }
++
+     try {
+       const key = `ai-ticket:${ticket.j}`;
+       const uses = await redis.incr(key);
+@@ -124,27 +149,36 @@ export async function POST(req: NextRequest) {
+     // ── 7. Tee the stream: client gets it live, we accumulate to cache ────────
+     const [clientStream, storeStream] = responseStream.body!.tee();
+ 
+-    // Background: accumulate the full response and store it for this commit.
+-    // after() keeps the serverless function alive until the work finishes.
+-    // Stored on the signed-in user's own analysis row (signed-out rows aren't looked up).
+-    if (user && repoUrl && commitSha) {
++    // Background: accumulate the full response and store it for this commit:
++    // on the signed-in user's own analysis row, and for a public repo also under
++    // the shared key. after() keeps the serverless function alive until it's done.
++    const storeOnRow = !!(user && repoUrl && commitSha);
++    if (storeOnRow || sharedKey) {
+       after(
+         (async () => {
+           try {
+             const fullResponse = await new Response(storeStream).text();
+             JSON.parse(fullResponse); // never cache an incomplete answer
+ 
+-            const { data: updated, error } = await supabase
+-              .from("analyses")
+-              .update({ ai_response: fullResponse })
+-              .eq("repo_url", repoUrl)
+-              .eq("user_id", user.id)
+-              .eq("commit_sha", commitSha)
+-              .select("id");
+-
+-            if (error) console.error("[ai] Cache store failed:", error.message);
+-            else if (!updated?.length) console.warn("[ai] Cache store matched no rows");
+-            else console.log("[ai] AI response cached for future calls");
++            if (sharedKey) {
++              await redis
++                .set(sharedKey, fullResponse, { ex: SHARED_SUMMARY_TTL_S })
++                .catch((err) => console.error("[ai] Shared summary store failed:", err));
++            }
++
++            if (user && storeOnRow) {
++              const { data: updated, error } = await supabase
++                .from("analyses")
++                .update({ ai_response: fullResponse })
++                .eq("repo_url", repoUrl)
++                .eq("user_id", user.id)
++                .eq("commit_sha", commitSha)
++                .select("id");
++
++              if (error) console.error("[ai] Cache store failed:", error.message);
++              else if (!updated?.length) console.warn("[ai] Cache store matched no rows");
++              else console.log("[ai] AI response cached for future calls");
++            }
+           } catch (err) {
+             console.error("[ai] Cache store threw:", err);
+           }
+@@ -165,13 +199,7 @@ export async function POST(req: NextRequest) {
+       );
+     }
+ 
+-    return new Response(clientStream, {
+-      headers: {
+-        "Content-Type": "text/plain; charset=utf-8",
+-        "Cache-Control": "no-cache",
+-        "Connection": "keep-alive",
+-      },
+-    });
++    return new Response(clientStream, { headers: STREAM_HEADERS });
+   } catch (error) {
+     console.error("AI Streaming Error:", error);
+     // Surface provider throttling distinctly from genuine server faults
+diff --git a/app/api/analyze-pr/route.ts b/app/api/analyze-pr/route.ts
+index 16244f8..7802a31 100644
+--- a/app/api/analyze-pr/route.ts
++++ b/app/api/analyze-pr/route.ts
+@@ -1,7 +1,7 @@
+ import { NextResponse } from "next/server";
+ import { cookies } from "next/headers";
+ import { createServerClient } from "@supabase/ssr";
+-import { checkUsageLimit } from "@/lib/usage";
++import { checkAutopsyLimit } from "@/lib/usage";
+ import { getFileContributors } from "@/lib/github/pr-fetcher";
+ import { GROQ_MODELS, reasoningParams, PR_DIFF_MAX_CHARS } from "@/lib/ai/groq";
+ 
+@@ -45,10 +45,11 @@ export async function POST(req: Request) {
+     const isPro = profile?.plan_tier === "pro";
+ 
+     if (!isPro) {
+-      const isUnderLimit = await checkUsageLimit(supabase, user.id, user.email);
+-      if (!isUnderLimit)
++      // Scanning the same PR again today doesn't count again.
++      const usage = await checkAutopsyLimit(supabase, user.id, user.email, { pr: `${owner}/${repo}#${prNumber}` });
++      if (!usage.allowed)
+         return NextResponse.json(
+-          { error: "RATE_LIMIT_REACHED", message: "Daily limit of 10 scans reached. Please upgrade to the Specialist tier to continue." },
++          { error: "RATE_LIMIT_REACHED", message: `Daily limit of ${usage.limit} scans reached. Please upgrade to the Specialist tier to continue.` },
+           { status: 429 },
+         );
+     }
+diff --git a/app/api/analyze/route.ts b/app/api/analyze/route.ts
+index a8a0154..2cb0170 100644
+--- a/app/api/analyze/route.ts
++++ b/app/api/analyze/route.ts
+@@ -5,10 +5,10 @@
+ export const runtime = "nodejs";
+ 
+ import { NextRequest, NextResponse } from "next/server";
+-import { ratelimitAuth, ratelimitFree, ratelimitPro } from "@/lib/ratelimit";
++import { ratelimitAuth, ratelimitFree, ratelimitPro, ratelimitRepeat, redis } from "@/lib/ratelimit";
+ import { cookies, headers } from "next/headers";
+ import { createServerClient } from "@supabase/ssr";
+-import { checkUsageLimit, isAdmin } from "@/lib/usage";
++import { checkAutopsyLimit, isAdmin, markRanToday, ranToday, type AutopsyCheck } from "@/lib/usage";
+ import { GitHubAuthError, parseRepoUrl } from "@/lib/github";
+ import {
+   INSTALL_APP_MESSAGE,
+@@ -125,10 +125,17 @@ export async function POST(req: NextRequest) {
+     }
+   );
+ 
++  // Each repo counts once a day per visitor; running it again (or reloading the
++  // page) is a repeat, which doesn't use up the daily limit.
++  const parsedRepo = !isLocal && repoUrl ? parseRepoUrl(repoUrl) : null;
++  const repoKey = parsedRepo ? `${parsedRepo.owner}/${parsedRepo.repo}`.toLowerCase() : null;
++
+   let session  = null;
+   let authUser = null;
+   let isAuthor = false;
+   let isPro    = false;
++  let usage: AutopsyCheck | null = null;
++  let repeat   = false;
+ 
+   try {
+     const { data: { session: s } } = await supabase.auth.getSession();
+@@ -150,8 +157,10 @@ export async function POST(req: NextRequest) {
+ 
+           isPro = profile?.plan_tier === "pro";
+ 
+-          const isUnderLimit = await checkUsageLimit(supabase, user.id, user.email);
+-          if (!isUnderLimit) {
++          usage = await checkAutopsyLimit(supabase, user.id, user.email, { repo: repoKey });
++          // Also a repeat: a run today that saved nothing (private repo, or it failed).
++          repeat = usage.repeat || (!!repoKey && (await ranToday(redis, user.id, repoKey)));
++          if (!usage.allowed && !repeat) {
+             return NextResponse.json(
+               { error: "RATE_LIMIT_REACHED", message: "Daily limit reached." },
+               { status: 429 },
+@@ -169,9 +178,13 @@ export async function POST(req: NextRequest) {
+   // ── 4. Rate limiting ───────────────────────────────────────────────────────
+   if (!isAuthor) {
+     const identifier = userId ?? ip;
++    if (!userId && repoKey) repeat = await ranToday(redis, ip, repoKey);
+ 
+-    // Pro users get a higher Upstash bucket, anon users get IP-based free bucket
+-    const limiter = !userId
++    // A repeat uses the reload cap, not the day's autopsies. Otherwise pro users
++    // get a higher Upstash bucket, anon users the IP-based free bucket.
++    const limiter = repeat
++      ? ratelimitRepeat
++      : !userId
+       ? ratelimitFree
+       : isPro
+       ? ratelimitPro
+@@ -181,10 +194,17 @@ export async function POST(req: NextRequest) {
+ 
+     if (!success) {
+       return NextResponse.json(
+-        { error: "RATE_LIMIT_REACHED", message: "Limit reached.", limit, remaining, reset },
++        {
++          error: "RATE_LIMIT_REACHED",
++          message: repeat ? "This repo was re-run too many times today." : "Limit reached.",
++          limit,
++          remaining,
++          reset,
++        },
+         { status: 429 },
+       );
+     }
++    if (repoKey) await markRanToday(redis, identifier, repoKey);
+   }
+ 
+   // ── 5. GitHub token resolution ─────────────────────────────────────────────
+@@ -196,7 +216,6 @@ export async function POST(req: NextRequest) {
+       ? session.provider_token
+       : process.env.GITHUB_FALLBACK_TOKEN;
+ 
+-  const parsedRepo = !isLocal && repoUrl ? parseRepoUrl(repoUrl) : null;
+   if (parsedRepo) {
+     const access = await resolveRepoAccess(parsedRepo.owner, parsedRepo.repo, {
+       githubUserId: githubUserIdOf(authUser),
+@@ -263,11 +282,14 @@ export async function POST(req: NextRequest) {
+               },
+         });
+ 
+-        // ── Always insert a new row for logged-in users so the dashboard
+-        //    reflects every analysis, even re-runs of cached repos.
++        // ── Insert a row for logged-in users so the dashboard reflects every
++        //    analysis, including re-runs of repos cached on an earlier day.
+         //    For cached results, re-use the cached result_json so no
+-        //    re-processing is needed but the timestamp is always fresh.
+-        if (!isLocal && userId && mayStore(result)) {
++        //    re-processing is needed but the timestamp is fresh.
++        //    A snapshot already saved today adds no row: a reload would
++        //    otherwise save the whole result again each time.
++        const savedToday = !!usage?.today?.commits.has(`${result.owner}/${result.repo}`.toLowerCase() + `@${result.branch}`);
++        if (!isLocal && userId && mayStore(result) && !savedToday) {
+           try {
+             const { error: insertError } = await supabase.from("analyses").insert({
+               repo_url:         repoUrl,
+@@ -298,8 +320,9 @@ export async function POST(req: NextRequest) {
+           }
+         }
+ 
+-        // For anonymous users, only insert if result is fresh (original behavior)
+-        if (!isLocal && !userId && !result.cached && mayStore(result)) {
++        // For anonymous users, only insert if result is fresh (original behavior),
++        // and not on a repeat: the first run today already saved and embedded it.
++        if (!isLocal && !userId && !result.cached && !repeat && mayStore(result)) {
+           try {
+             const { error: insertError } = await supabase.from("analyses").insert({
+               repo_url:         repoUrl,
+@@ -332,7 +355,7 @@ export async function POST(req: NextRequest) {
+         // the inserts so it never lands in the stored result.
+         const aiTicket = isLocal
+           ? undefined
+-          : issueAiTicket({ repoName: `${result.owner}/${result.repo}`, commitSha: result.branch, userId });
++          : issueAiTicket({ repoName: `${result.owner}/${result.repo}`, commitSha: result.branch, userId, isPrivate: result.isPrivate });
+         safe.send(aiTicket ? { ...result, aiTicket } : result);
+         safe.close();
+ 
+diff --git a/app/api/limits/route.ts b/app/api/limits/route.ts
+index 058ef4c..4f9a9f0 100644
+--- a/app/api/limits/route.ts
++++ b/app/api/limits/route.ts
+@@ -3,7 +3,7 @@
+ import { NextResponse } from "next/server";
+ import { headers } from "next/headers";
+ import { createClient } from "@/lib/supabase-server";
+-import { ratelimitFree, ratelimitAuth } from "@/lib/ratelimit";
++import { ratelimitFree, ratelimitAuth, ratelimitPro } from "@/lib/ratelimit";
+ import { getUsageCount } from "@/lib/usage";
+ import { isAdmin } from "@/lib/usage";
+ import {
+@@ -41,9 +41,11 @@ export async function GET() {
+     const isPro     = profile?.plan_tier === "pro";
+     const maxTokens = isPro ? PRO_DAILY_LIMIT : FREE_DAILY_LIMIT;
+ 
+-    const limitState  = await ratelimitAuth.getRemaining(userId);
++    // The same bucket /api/analyze uses for this plan (the free one holds 10, not 100).
++    const limitState  = await (isPro ? ratelimitPro : ratelimitAuth).getRemaining(userId);
+     const rlRemaining = limitState ? limitState.remaining : maxTokens;
+ 
++    // Distinct repos and PRs today: re-runs and reloads aren't counted.
+     const dbUsage     = await getUsageCount(supabase, userId);
+     const dbRemaining = Math.max(0, maxTokens - dbUsage);
+ 
+diff --git a/lib/__tests__/ai-ticket.test.ts b/lib/__tests__/ai-ticket.test.ts
+index 2ad1bb4..84a1b4c 100644
+--- a/lib/__tests__/ai-ticket.test.ts
++++ b/lib/__tests__/ai-ticket.test.ts
+@@ -1,5 +1,5 @@
+ // lib/__tests__/ai-ticket.test.ts
+-import { AI_TICKET_TTL_MS, issueAiTicket, readAiTicket, ticketCovers } from "../ai-ticket";
++import { AI_TICKET_TTL_MS, issueAiTicket, readAiTicket, sharedSummaryKey, ticketCovers } from "../ai-ticket";
+ 
+ const originalEnv = process.env;
+ 
+@@ -54,6 +54,17 @@ describe("AI passes from /api/analyze", () => {
+     }
+   });
+ 
++  it("shares summaries of public repos only, by repo and commit", () => {
++    const pub = readAiTicket(issueAiTicket({ repoName: "A/B", commitSha: "c1", isPrivate: false }))!;
++    const other = readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c1", userId: "u2", isPrivate: false }))!;
++    expect(sharedSummaryKey(pub)).toBe("ai-summary:v1:a/b:c1");
++    expect(sharedSummaryKey(other)).toBe(sharedSummaryKey(pub));
++
++    expect(sharedSummaryKey(readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c1", isPrivate: true }))!)).toBeNull();
++    // Not told it's public: treated as private.
++    expect(sharedSummaryKey(readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c1" }))!)).toBeNull();
++  });
++
+   it("gives each pass its own id, so uses are counted per autopsy", () => {
+     const a = readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c" }))!;
+     const b = readAiTicket(issueAiTicket({ repoName: "a/b", commitSha: "c" }))!;
+diff --git a/lib/__tests__/usage-limit.test.ts b/lib/__tests__/usage-limit.test.ts
+new file mode 100644
+index 0000000..df161f8
+--- /dev/null
++++ b/lib/__tests__/usage-limit.test.ts
+@@ -0,0 +1,107 @@
++// lib/__tests__/usage-limit.test.ts
++import { checkAutopsyLimit, getUsageCount, markRanToday, ranToday } from "../usage";
++import type { SupabaseClient } from "@supabase/supabase-js";
++
++type Row = Record<string, unknown> & { table: string; user_id: string; created_at: string };
++
++/** Enough of Supabase's query builder for lib/usage.ts, over rows in memory. */
++function fakeSupabase(rows: Row[], plan = "free"): SupabaseClient {
++  return {
++    from(table: string) {
++      const filters: [string, string, unknown][] = [];
++      const chain = {
++        select: () => chain,
++        limit: () => chain,
++        eq: (col: string, v: unknown) => (filters.push(["eq", col, v]), chain),
++        gte: (col: string, v: unknown) => (filters.push(["gte", col, v]), chain),
++        single: () => Promise.resolve({ data: { plan_tier: plan }, error: null }),
++        then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
++          Promise.resolve({
++            data: rows.filter(
++              (r) => r.table === table && filters.every(([op, c, v]) => (op === "eq" ? r[c] === v : String(r[c]) >= String(v))),
++            ),
++            error: null,
++          }).then(res, rej),
++      };
++      return chain;
++    },
++  } as unknown as SupabaseClient;
++}
++
++const today = new Date().toISOString();
++const yesterday = new Date(Date.now() - 36 * 3600 * 1000).toISOString();
++const analysis = (repo: string, sha = "s1", created_at = today): Row => ({
++  table: "analyses", user_id: "u1", repo_name: repo, commit_sha: sha, created_at,
++});
++
++describe("the daily autopsy count", () => {
++  it("counts a repo once a day however often it's reloaded", async () => {
++    const rows = [analysis("a/one"), analysis("a/one"), analysis("a/one"), analysis("a/two")];
++    expect(await getUsageCount(fakeSupabase(rows), "u1")).toBe(2);
++  });
++
++  it("lets a reload through at the limit, and stops a new repo", async () => {
++    const rows = ["a/1", "a/2", "a/3", "a/4", "a/5"].map((r) => analysis(r));
++    const reload = await checkAutopsyLimit(fakeSupabase(rows), "u1", "someone@example.com", { repo: "A/3" });
++    expect(reload).toMatchObject({ allowed: true, repeat: true, used: 5, limit: 5 });
++
++    const fresh = await checkAutopsyLimit(fakeSupabase(rows), "u1", "someone@example.com", { repo: "a/6" });
++    expect(fresh).toMatchObject({ allowed: false, repeat: false, used: 5 });
++  });
++
++  it("doesn't count yesterday's repos, and a repo run again today counts once", async () => {
++    const rows = [analysis("a/old", "s0", yesterday)];
++    const again = await checkAutopsyLimit(fakeSupabase(rows), "u1", undefined, { repo: "a/old" });
++    expect(again).toMatchObject({ allowed: true, repeat: false, used: 0 });
++  });
++
++  it("knows which snapshots were already saved today, so a reload adds no row", async () => {
++    const check = await checkAutopsyLimit(fakeSupabase([analysis("a/one", "abc")]), "u1", undefined, { repo: "a/one" });
++    expect(check.today?.commits.has("a/one@abc")).toBe(true);
++    expect(check.today?.commits.has("a/one@def")).toBe(false);
++  });
++
++  it("counts each pull request once, next to repos", async () => {
++    const pr = (n: number | string): Row => ({ table: "pr_analyses", user_id: "u1", repo_name: "A/B", pr_number: n, created_at: today });
++    const rows = [analysis("a/b"), pr(7), pr(7), pr(8)];
++    expect(await getUsageCount(fakeSupabase(rows), "u1")).toBe(3);
++    const rescan = await checkAutopsyLimit(fakeSupabase(rows), "u1", undefined, { pr: "a/b#7" });
++    expect(rescan.repeat).toBe(true);
++  });
++
++  it("gives Specialist users 100", async () => {
++    const rows = ["a/1", "a/2", "a/3", "a/4", "a/5"].map((r) => analysis(r));
++    const check = await checkAutopsyLimit(fakeSupabase(rows, "pro"), "u1", undefined, { repo: "a/6" });
++    expect(check).toMatchObject({ allowed: true, limit: 100 });
++  });
++});
++
++describe("repeat markers (signed-out visitors, unsaved runs)", () => {
++  function fakeRedis() {
++    const keys = new Map<string, number>();
++    return {
++      keys,
++      exists: async (k: string) => (keys.has(k) ? 1 : 0),
++      set: async (k: string, _v: string, { ex }: { ex: number }) => void keys.set(k, ex),
++    };
++  }
++
++  it("remembers a visitor's repo for the rest of the UTC day", async () => {
++    const r = fakeRedis();
++    const at = new Date("2026-12-28T15:00:00Z");
++    expect(await ranToday(r, "1.2.3.4", "a/b", at)).toBe(false);
++    await markRanToday(r, "1.2.3.4", "A/B", at);
++    expect(await ranToday(r, "1.2.3.4", "a/b", at)).toBe(true);
++    expect(await ranToday(r, "5.6.7.8", "a/b", at)).toBe(false);
++    expect(await ranToday(r, "1.2.3.4", "a/b", new Date("2026-12-29T00:00:01Z"))).toBe(false);
++    // Kept 9 h (to midnight UTC) plus an hour.
++    expect([...r.keys.values()][0]).toBe(10 * 3600);
++  });
++
++  it("counts the run when Redis can't be reached", async () => {
++    const down = { exists: async () => { throw new Error("down"); }, set: async () => { throw new Error("down"); } };
++    jest.spyOn(console, "error").mockImplementation(() => {});
++    expect(await ranToday(down, "ip", "a/b")).toBe(false);
++    await expect(markRanToday(down, "ip", "a/b")).resolves.toBeUndefined();
++  });
++});
+diff --git a/lib/ai-ticket.ts b/lib/ai-ticket.ts
+index 4ad0a6f..06fde67 100644
+--- a/lib/ai-ticket.ts
++++ b/lib/ai-ticket.ts
+@@ -19,6 +19,8 @@ export interface AiTicket {
+   exp: number;
+   /** Ticket id, to count its uses */
+   j: string;
++  /** A public repo, so its summary may be shared with anyone analysing the same commit */
++  pub?: boolean;
+ }
+ 
+ /** Long enough to read the page and reload once; a new autopsy gets a new pass. */
+@@ -40,7 +42,7 @@ function sign(payload: string): string {
+ }
+ 
+ export function issueAiTicket(
+-  { repoName, commitSha, userId }: { repoName: string; commitSha: string; userId?: string | null },
++  { repoName, commitSha, userId, isPrivate }: { repoName: string; commitSha: string; userId?: string | null; isPrivate?: boolean },
+   now = Date.now(),
+ ): string {
+   const ticket: AiTicket = {
+@@ -49,6 +51,8 @@ export function issueAiTicket(
+     u: userId ?? null,
+     exp: now + AI_TICKET_TTL_MS,
+     j: randomBytes(12).toString("base64url"),
++    // Only when the analysis said so: unknown counts as private.
++    pub: isPrivate === false,
+   };
+   const payload = Buffer.from(JSON.stringify(ticket)).toString("base64url");
+   return `${payload}.${sign(payload)}`;
+@@ -72,6 +76,18 @@ export function readAiTicket(token: unknown, now = Date.now()): AiTicket | null
+   }
+ }
+ 
++/**
++ * Where a public repo's summary is kept for everyone, by repo and commit. The same
++ * snapshot gets the same summary, so a reload or another visitor costs no LLM call.
++ * Private repos get null: their summaries stay on the user's own analysis row.
++ */
++export function sharedSummaryKey(t: AiTicket): string | null {
++  return t.pub === true ? `ai-summary:v1:${t.r}:${t.c}` : null;
++}
++
++/** How long a shared summary is kept. */
++export const SHARED_SUMMARY_TTL_S = 30 * 24 * 3600;
++
+ /** Whether the pass covers this request: same repo and commit, and the same user if it was issued to one. */
+ export function ticketCovers(
+   t: AiTicket,
+diff --git a/lib/ratelimit.ts b/lib/ratelimit.ts
+index 2d5c919..6559ab5 100644
+--- a/lib/ratelimit.ts
++++ b/lib/ratelimit.ts
+@@ -41,6 +41,15 @@ export const ratelimitPro = new Ratelimit({
+   prefix: "@upstash/ratelimit/pro",
+ });
+ 
++// Re-running or reloading a repo already counted today: not an autopsy, but capped
++// so reloads can't be used to run the pipeline without limit. Per user or IP.
++export const ratelimitRepeat = new Ratelimit({
++  redis: redis,
++  limiter: Ratelimit.slidingWindow(50, "24 h"),
++  analytics: true,
++  prefix: "@upstash/ratelimit/repeat",
++});
++
+ // Doctor diagnoses for signed-out visitors, per IP (signed-in users are counted in debug_analyses).
+ export const ratelimitDebugAnon = new Ratelimit({
+   redis: redis,
+diff --git a/lib/usage.ts b/lib/usage.ts
+index d146f0d..0f7fc24 100644
+--- a/lib/usage.ts
++++ b/lib/usage.ts
+@@ -27,39 +27,81 @@ export async function insertAiUsage(
+   if (error) console.error("[ai-usage] Error inserting usage:", error.message);
+ }
+ 
++function startOfUtcDay(now = new Date()): string {
++  const d = new Date(now);
++  d.setUTCHours(0, 0, 0, 0);
++  return d.toISOString();
++}
++
++/**
++ * What a signed-in user has used today (since midnight UTC). A repository counts
++ * once a day however often it's re-run or reloaded, as the pricing FAQ says
++ * ("each unique repository analysis request counts as one autopsy"), and so does
++ * each pull request. `commits` holds "owner/repo@sha" for the snapshots already saved.
++ */
++export interface TodaysUsage {
++  items: Set<string>;
++  commits: Set<string>;
++}
++
++export async function getTodaysUsage(
++  supabase: SupabaseClient,
++  userId: string,
++  now = new Date(),
++): Promise<TodaysUsage> {
++  const since = startOfUtcDay(now);
++  const [repos, prs] = await Promise.all([
++    supabase.from("analyses").select("repo_name, commit_sha").eq("user_id", userId).gte("created_at", since).limit(2000),
++    supabase.from("pr_analyses").select("repo_name, pr_number").eq("user_id", userId).gte("created_at", since).limit(2000),
++  ]);
++  if (repos.error) console.error("Error checking repo usage:", repos.error);
++  if (prs.error) console.error("Error checking PR usage:", prs.error);
++
++  const items = new Set<string>();
++  const commits = new Set<string>();
++  for (const r of (repos.data ?? []) as { repo_name: string | null; commit_sha: string | null }[]) {
++    const name = String(r.repo_name ?? "").toLowerCase();
++    if (!name) continue;
++    items.add(`repo:${name}`);
++    if (r.commit_sha) commits.add(`${name}@${r.commit_sha}`);
++  }
++  for (const r of (prs.data ?? []) as { repo_name: string | null; pr_number: number | string | null }[]) {
++    items.add(`pr:${String(r.repo_name ?? "").toLowerCase()}#${r.pr_number}`);
++  }
++  return { items, commits };
++}
++
++/** Autopsies used today: distinct repos and PRs, not rows. */
+ export async function getUsageCount(
+   supabase: SupabaseClient,
+   userId: string
+ ): Promise<number> {
+-  const today = new Date();
+-  today.setUTCHours(0, 0, 0, 0);
+-  const startOfDay = today.toISOString();
+-
+-  const { count: repoCount, error: repoError } = await supabase
+-    .from("analyses")
+-    .select("*", { count: "exact", head: true })
+-    .eq("user_id", userId)
+-    .gte("created_at", startOfDay);
+-
+-  if (repoError) console.error("Error checking repo usage:", repoError);
+-
+-  const { count: prCount, error: prError } = await supabase
+-    .from("pr_analyses")
+-    .select("*", { count: "exact", head: true })
+-    .eq("user_id", userId)
+-    .gte("created_at", startOfDay);
+-
+-  if (prError) console.error("Error checking PR usage:", prError);
++  return (await getTodaysUsage(supabase, userId)).items.size;
++}
+ 
+-  return (repoCount ?? 0) + (prCount ?? 0);
++export interface AutopsyCheck {
++  allowed: boolean;
++  /** This repo (or PR) was already counted today, so this run doesn't count again. */
++  repeat: boolean;
++  used: number;
++  limit: number;
++  today: TodaysUsage | null;
+ }
+ 
+-export async function checkUsageLimit(
++/**
++ * Whether a signed-in user may run this autopsy. `item` is the repo ("owner/repo")
++ * or PR ("owner/repo#12") about to run: one already counted today is a repeat and
++ * always allowed (the reload cap in /api/analyze still applies).
++ */
++export async function checkAutopsyLimit(
+   supabase: SupabaseClient,
+   userId: string,
+-  userEmail?: string
+-): Promise<boolean> {
+-  if (isAdmin(userEmail)) return true;
++  userEmail: string | undefined,
++  item?: { repo?: string | null; pr?: string | null },
++): Promise<AutopsyCheck> {
++  if (isAdmin(userEmail)) {
++    return { allowed: true, repeat: false, used: 0, limit: PRO_DAILY_LIMIT, today: null };
++  }
+ 
+   const { data: profile } = await supabase
+     .from("profiles")
+@@ -69,8 +111,56 @@ export async function checkUsageLimit(
+ 
+   const isPro = profile?.plan_tier === "pro";
+   const limit = isPro ? PRO_DAILY_LIMIT : FREE_DAILY_LIMIT;
+-  const total = await getUsageCount(supabase, userId);
+-  return total < limit;
++  const today = await getTodaysUsage(supabase, userId);
++  const key = item?.repo ? `repo:${item.repo.toLowerCase()}` : item?.pr ? `pr:${item.pr.toLowerCase()}` : null;
++  const repeat = !!key && today.items.has(key);
++  const used = today.items.size;
++  return { allowed: repeat || used < limit, repeat, used, limit, today };
++}
++
++/** Whether the user has autopsies left today (for features gated on the daily limit). */
++export async function checkUsageLimit(
++  supabase: SupabaseClient,
++  userId: string,
++  userEmail?: string
++): Promise<boolean> {
++  return (await checkAutopsyLimit(supabase, userId, userEmail)).allowed;
++}
++
++// ── Repeats for signed-out visitors and unsaved runs ─────────────────────────
++// Signed-out visitors have no rows to count, and private repos' results aren't
++// saved, so a short-lived Redis marker records "this visitor already ran this
++// repo today" for the daily limiters.
++
++interface MarkerStore {
++  exists(key: string): Promise<number>;
++  set(key: string, value: string, opts: { ex: number }): Promise<unknown>;
++}
++
++function repeatKey(visitor: string, repo: string, now: Date): string {
++  return `autopsy-seen:${now.toISOString().slice(0, 10)}:${visitor}:${repo.toLowerCase()}`;
++}
++
++/** Whether `visitor` (a user id or an IP) already ran this repo today (UTC). False if Redis can't be reached. */
++export async function ranToday(store: MarkerStore, visitor: string, repo: string, now = new Date()): Promise<boolean> {
++  try {
++    return (await store.exists(repeatKey(visitor, repo, now))) > 0;
++  } catch (err) {
++    console.error("[usage] Couldn't read the repeat marker:", err);
++    return false;
++  }
++}
++
++/** Records that `visitor` ran this repo today; it lasts until shortly after midnight UTC. */
++export async function markRanToday(store: MarkerStore, visitor: string, repo: string, now = new Date()): Promise<void> {
++  const next = new Date(now);
++  next.setUTCHours(24, 0, 0, 0);
++  const ex = Math.ceil((next.getTime() - now.getTime()) / 1000) + 3600;
++  try {
++    await store.set(repeatKey(visitor, repo, now), "1", { ex });
++  } catch (err) {
++    console.error("[usage] Couldn't save the repeat marker:", err);
++  }
+ }
+ 
+ export async function getDiagnosticCount(
