@@ -1,6 +1,73 @@
 @import url("https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500&f[]=satoshi@400,500,700&f[]=azeret-mono@400&display=swap");
 @import "tailwindcss";
 
+/* Landing page ("atlas") palette — clinical paper, ink, surgical signal red and scrub green */
+@theme inline {
+  --color-paper: #f2f3ed;
+  --color-paper-2: #e7e9e0;
+  --color-card: #fbfbf7;
+  --color-ink: #121612;
+  --color-ink-2: #1c231c;
+  --color-soft: #566055;
+  --color-rule: #ced3c5;
+  --color-signal: #c5361a;
+  --color-signal-soft: #f5ddd4;
+  --color-scrub: #16573f;
+  --color-scrub-soft: #d9e8df;
+  --font-atlas: var(--font-bricolage), "Helvetica Neue", Arial, sans-serif;
+  --font-atlas-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+@keyframes atlas-scan {
+  0% {
+    top: -12%;
+  }
+  100% {
+    top: 104%;
+  }
+}
+
+@keyframes atlas-dash {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+@keyframes atlas-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.landing-atlas {
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.landing-atlas ::selection {
+  background: var(--color-signal);
+  color: var(--color-paper);
+}
+
+.atlas-grid {
+  background-image:
+    linear-gradient(to right, rgba(18, 22, 18, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(18, 22, 18, 0.05) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.atlas-grid-light {
+  background-image:
+    linear-gradient(to right, rgba(242, 243, 237, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(242, 243, 237, 0.05) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
 :root {
   /* Your original variables */
   --background: #ffffff;
