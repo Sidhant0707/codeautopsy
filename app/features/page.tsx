@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { FaProjectDiagram, FaBrain, FaDatabase, FaCodeBranch, FaBolt, FaShieldAlt } from 'react-icons/fa';
+import { FaProjectDiagram, FaBrain, FaDatabase, FaCodeBranch, FaBolt, FaShieldAlt, FaBug, FaTerminal } from 'react-icons/fa';
 
 const EXPO_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
@@ -16,33 +16,57 @@ export default function FeaturesPage() {
   const coreFeatures = [
     {
       icon: FaBrain,
-      title: "AI Autopsy Engine",
+      title: "Architecture Analysis & Repo Chat",
       status: "Live",
-      desc: "Powered by Gemini 2.0 Flash. We strip away repository noise and feed only the highest-scoring core files into our semantic analysis engine for deep architectural breakdown."
+      desc: "Powered by Groq-hosted GPT-OSS models (gpt-oss-120b / gpt-oss-20b) paired with deterministic AST parsing. Generates architecture summaries, onboarding guides, and source-grounded repository Q&A."
     },
     {
       icon: FaProjectDiagram,
-      title: "Dependency Mapping",
+      title: "Blueprint Map",
       status: "Live",
-      desc: "Dynamic generation of interactive Mermaid.js diagrams. Visually map the execution flow from your HTML/JS entry points down to utility modules."
+      desc: "Interactive dependency graphs, directory tree navigation, and codebase weight treemaps that help you explore module relationships and entry points."
+    },
+    {
+      icon: FaBolt,
+      title: "Live X-ray Sandbox",
+      status: "Live (Beta)",
+      desc: "Runs supported GitHub repositories in an isolated E2B sandbox so you can interact with the app, inspect source lines, and replay traced calls in 3D. Requires sign-in and sandbox availability; excludes uploaded ZIPs."
+    },
+    {
+      icon: FaBug,
+      title: "Diagnostic Engine",
+      status: "Live",
+      desc: "Paste stack traces to traverse from failing lines through connected modules, review likely causes, and explore suggested fixes."
+    },
+    {
+      icon: FaShieldAlt,
+      title: "PR Impact, Risk Radar & Private Repos",
+      status: "Live",
+      desc: "Critical-file articulation points and coverage signals are built in. Specialist unlocks private repositories via the CodeAutopsy GitHub App, PR Impact reviews with secret-pattern scanning, and Stability / Dead Code views."
+    },
+    {
+      icon: FaTerminal,
+      title: "CLI, REST API & GitHub Webhooks",
+      status: "Live",
+      desc: "Analyze public repos from the terminal with `codeautopsy-cli analyze <url>`, integrate via `POST /api/v1/analyze` (optional API key), and trigger automated PR scans through GitHub App webhooks."
     },
     {
       icon: FaDatabase,
-      title: "Global Caching Network",
+      title: "Supabase Caching & History",
       status: "Live",
-      desc: "Built on Supabase. Analyze a repository once, and the results are cached globally for lightning-fast, zero-quota retrieval on subsequent runs."
+      desc: "Commit-keyed analysis caching avoids redundant runs and lets signed-in users revisit saved analyses and share public report links."
     },
     {
       icon: FaCodeBranch,
-      title: "Smart File Scoring",
+      title: "AST Dependency & Secret Filtering",
       status: "Live",
-      desc: "Our custom heuristic parser scores files based on their Fan-In and role, automatically filtering out node_modules, minified assets, and boilerplate config."
+      desc: "Deterministic graph building scores files and identifies dependency bridges, while local ZIP uploads exclude common artifact folders and secret-bearing files before sending up to 40 prioritized source files."
     }
   ];
 
   const upcomingFeatures = [
-    { icon: FaBolt, title: "Real-time GitHub Webhooks", text: "Auto-analyze every new commit pushed to your main branch." },
-    { icon: FaShieldAlt, title: "Private Repositories", text: "Secure OAuth integration to dissect your private company codebases." }
+    { icon: FaBolt, title: "Team Collaboration", text: "Shared workspaces and organization-level review workflows planned for the Chief Surgeon tier." },
+    { icon: FaShieldAlt, title: "Custom Models & Integrations", text: "Configurable model routing and expanded CI/workflow integrations for engineering teams." }
   ];
 
   return (

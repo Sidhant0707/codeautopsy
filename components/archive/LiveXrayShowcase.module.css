@@ -1,0 +1,598 @@
+.section {
+  position: relative;
+  z-index: 10;
+  background: #040505;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 96px 24px 104px;
+}
+
+.inner {
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.headerRow {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-bottom: 44px;
+}
+
+@media (min-width: 960px) {
+  .headerRow {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+}
+
+.headerCopy {
+  max-width: 680px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #b5b6b0;
+  margin-bottom: 14px;
+}
+
+.eyebrowDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d5e65b;
+  box-shadow: 0 0 10px rgba(213, 230, 91, 0.55);
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(30px, 4.2vw, 52px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  color: #f2f1ed;
+}
+
+.subtitle {
+  margin: 14px 0 0;
+  font-size: clamp(15px, 1.2vw, 18px);
+  line-height: 1.48;
+  color: #b5b6b0;
+  max-width: 540px;
+}
+
+/* ── Interaction Switcher (Distinctive Underline Toggle, NOT boxy buttons) ── */
+.switcher {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0a0b0b;
+  align-self: flex-start;
+}
+
+.switchBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 5px;
+  border: 0;
+  background: transparent;
+  color: #9e9f99;
+  font-family: var(--font-archive-sans), "Inter", sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 160ms ease,
+    background 160ms ease;
+}
+
+.switchBtn:hover {
+  color: #f2f1ed;
+}
+
+.switchBtn:focus-visible {
+  outline: 2px solid #d5e65b;
+  outline-offset: 2px;
+}
+
+.switchBtnActiveEmpty {
+  background: rgba(255, 171, 144, 0.14);
+  color: #ffab90;
+}
+
+.switchBtnActiveValid {
+  background: #d5e65b;
+  color: #080808;
+}
+
+.switchDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+/* ── Main Showcase Stage (Open hairline composition, no nested card soup) ── */
+.stage {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 32px;
+  padding-top: 28px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@media (min-width: 1024px) {
+  .stage {
+    grid-template-columns: minmax(300px, 380px) 1fr;
+    gap: 44px;
+    align-items: start;
+  }
+}
+
+/* Recorded app preview frame */
+.previewCol {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.appFrame {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #f6f5f2;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.appChrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #0d0e0e;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 10px;
+  color: #b5b6b0;
+}
+
+.appImgWrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 640 / 500;
+}
+
+.appImg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center top;
+}
+
+/* Highlight ring pinned directly to recorded Add todo rect [442, 98, 88, 39] / [640, 500] */
+.btnHighlight {
+  position: absolute;
+  left: 69.06%;
+  top: 19.6%;
+  width: 13.75%;
+  height: 7.8%;
+  border-radius: 6px;
+  pointer-events: none;
+  transition:
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.btnHighlightEmpty {
+  border: 2px solid #ffab90;
+  box-shadow:
+    0 0 0 4px rgba(255, 171, 144, 0.25),
+    0 0 18px rgba(255, 171, 144, 0.5);
+}
+
+.btnHighlightValid {
+  border: 2px solid #d5e65b;
+  box-shadow:
+    0 0 0 4px rgba(213, 230, 91, 0.25),
+    0 0 18px rgba(213, 230, 91, 0.55);
+}
+
+.outcomeStrip {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.metricLabel {
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #8d8f89;
+  margin-bottom: 4px;
+}
+
+.metricValue {
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 12px;
+  color: #f2f1ed;
+}
+
+.metricValueStopped {
+  color: #ffab90;
+}
+
+.metricValueCitron {
+  color: #d5e65b;
+}
+
+.outcomeNote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: #b5b6b0;
+}
+
+/* ── Right Column: Connected Execution Rail + Source Excerpt ── */
+.traceCol {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.traceMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.outcomeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.badgeStopped {
+  background: rgba(255, 171, 144, 0.12);
+  color: #ffab90;
+  border: 1px solid rgba(255, 171, 144, 0.4);
+}
+
+.badgePersisted {
+  background: rgba(213, 230, 91, 0.12);
+  color: #d5e65b;
+  border: 1px solid rgba(213, 230, 91, 0.4);
+}
+
+.traceId {
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 11px;
+  color: #8d8f89;
+}
+
+/* Connected 5-stage execution rail */
+.rail {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rail::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 17px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.09);
+  pointer-events: none;
+}
+
+.railProgress {
+  position: absolute;
+  left: 16px;
+  top: 17px;
+  height: 2px;
+  pointer-events: none;
+  transition:
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease;
+}
+
+@media (max-width: 720px) {
+  .rail {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .rail::before {
+    left: 11px;
+    right: auto;
+    top: 14px;
+    bottom: 14px;
+    width: 2px;
+    height: auto;
+  }
+  .railProgress {
+    display: none;
+  }
+}
+
+.stageBtn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: #b5b6b0;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.stageBtn:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.stageBtn:focus-visible {
+  outline: 2px solid #d5e65b;
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .stageBtn {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    padding: 9px 8px 9px 0;
+  }
+}
+
+.nodeRing {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #040505;
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 10px;
+  color: #9e9f99;
+  flex-shrink: 0;
+  transition:
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.nodeActiveClient {
+  border-color: rgba(242, 241, 237, 0.72);
+  color: #f2f1ed;
+}
+
+.nodeActiveCitron {
+  border-color: #d5e65b;
+  color: #d5e65b;
+}
+
+.nodeActiveStopped {
+  border-color: #ffab90;
+  color: #ffab90;
+  box-shadow: 0 0 12px rgba(255, 171, 144, 0.35);
+}
+
+.nodeSkipped {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #6b6d68;
+}
+
+.nodeSelected {
+  box-shadow: 0 0 0 3px rgba(213, 230, 91, 0.25);
+}
+
+.nodeSelectedStopped {
+  box-shadow: 0 0 0 3px rgba(255, 171, 144, 0.25);
+}
+
+.stageText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stageLabel {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f2f1ed;
+  line-height: 1.2;
+}
+
+.stageLabelSkipped {
+  color: #6b6d68;
+}
+
+.stageLayerTag {
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #8d8f89;
+}
+
+/* ── Source Excerpt Inspector (Clean ruled band, NOT heavy floating modal) ── */
+.inspector {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inspectorHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.inspectorTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #f2f1ed;
+  letter-spacing: -0.015em;
+}
+
+.inspectorFile {
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 12px;
+  color: #d5e65b;
+}
+
+.inspectorFileStopped {
+  color: #ffab90;
+}
+
+.inspectorSummary {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #b5b6b0;
+}
+
+.codeBlock {
+  margin: 0;
+  padding: 14px 0;
+  border-radius: 6px;
+  background: #090a0a;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  overflow-x: auto;
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #b5b6b0;
+}
+
+.codeLine {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  padding: 0 14px;
+  white-space: pre;
+}
+
+.codeLineNum {
+  color: #6b6d68;
+  user-select: none;
+}
+
+.codeLineHlCitron {
+  background: rgba(213, 230, 91, 0.09);
+  color: #f2f1ed;
+  border-left: 2px solid #d5e65b;
+  padding-left: 12px;
+}
+
+.codeLineHlStopped {
+  background: rgba(255, 171, 144, 0.1);
+  color: #ffe3da;
+  border-left: 2px solid #ffab90;
+  padding-left: 12px;
+}
+
+.skippedNotice {
+  padding: 18px 16px;
+  border-radius: 6px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.015);
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 12px;
+  color: #8d8f89;
+}
+
+.detailMeta {
+  font-family: var(--font-archive-mono), var(--font-mono), monospace;
+  font-size: 11px;
+  color: #8d8f89;
+}
+
+.footnote {
+  margin-top: 32px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8d8f89;
+}
+
+@media (max-width: 767px) {
+  .section {
+    padding: 68px 20px 76px;
+  }
+  .headerRow {
+    margin-bottom: 28px;
+  }
+  .switcher {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .switchBtn {
+    justify-content: center;
+    padding: 10px 8px;
+    font-size: 12.5px;
+  }
+  .codeBlock {
+    font-size: 11.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .railProgress,
+  .btnHighlight,
+  .switchBtn,
+  .nodeRing {
+    transition: none;
+  }
+}

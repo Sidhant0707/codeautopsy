@@ -4,8 +4,6 @@ import { m } from "framer-motion";
 import { Network } from "lucide-react";
 import {
   SectionHeader,
-  Card3D,
-  Icon3D,
   stagger,
   fadeUp,
 } from "@/components/ui/landing-widgets";
@@ -15,13 +13,13 @@ export default function FeaturesSection() {
   return (
     <section
       id="features"
-      className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 scroll-mt-32"
+      className="py-24 sm:py-32 px-4 sm:px-6 bg-[#000000] border-t border-white/[0.06] relative z-10 scroll-mt-28"
     >
       <div className="max-w-7xl mx-auto">
         <SectionHeader
-          eyebrow="Production analysis"
-          title="The fastest path from unknown repo to useful context."
-          description="A cleaner workflow for onboarding, code review, refactoring, hiring screens, and open-source exploration."
+          eyebrow="Codebase intelligence"
+          title="Understand structure, runtime behavior, and change risk."
+          description="Static dependency analysis, AI-assisted explanations, error diagnostics, and optional sandbox execution in one workspace."
           icon={Network}
         />
 
@@ -30,33 +28,30 @@ export default function FeaturesSection() {
           whileInView="visible"
           viewport={{ once: true, margin: "-100px" }}
           variants={stagger}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-12 border-t border-white/[0.08] pt-12"
         >
           {capabilities.map((cap) => (
-            <m.div key={cap.title} variants={fadeUp}>
-              <Card3D>
-                <m.div className="relative h-full p-6 md:p-8 rounded-2xl border border-white/[0.08] bg-[#0a0a0a]/90 backdrop-blur-sm overflow-hidden group">
-                  <m.div className="absolute inset-0 bg-gradient-to-br from-white/[0.04] via-transparent to-transparent opacity-0 md:group-hover:opacity-100 transition-opacity duration-300" />
+            <m.div
+              key={cap.title}
+              variants={fadeUp}
+              className="group relative flex flex-col pt-5 border-t border-white/[0.12] hover:border-[#d5e65b]/60 transition-colors duration-200"
+            >
+              <div className="mb-4 flex items-center justify-between gap-4">
+                <span className="inline-flex items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-[#8d8f89] [font-family:var(--font-archive-mono),var(--font-mono),monospace]">
+                  <cap.icon className="w-3.5 h-3.5 text-[#d5e65b]" aria-hidden="true" />
+                  {cap.label}
+                </span>
+              </div>
 
-                  <div className="mb-6 flex items-center justify-between relative z-10 [transform:translateZ(20px)]">
-                    <div className="w-14 h-14 [perspective:1000px]">
-                      <Icon3D icon={cap.icon} className="w-full h-full" />
-                    </div>
-                    <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-slate-600">
-                      {cap.label}
-                    </span>
-                  </div>
-
-                  <div className="relative z-10 [transform:translateZ(20px)]">
-                    <h3 className="text-lg font-bold mb-3 text-slate-100 md:group-hover:text-white transition-colors">
-                      {cap.title}
-                    </h3>
-                    <p className="text-sm text-slate-400 leading-relaxed md:group-hover:text-slate-300 transition-colors">
-                      {cap.description}
-                    </p>
-                  </div>
-                </m.div>
-              </Card3D>
+              <h3 className="text-xl font-bold text-[#f2f1ed] tracking-[-0.02em]">
+                {cap.title}
+              </h3>
+              <p className="mt-1 mb-3 text-xs text-[#d5e65b] [font-family:var(--font-archive-mono),var(--font-mono),monospace]">
+                {cap.subtitle}
+              </p>
+              <p className="text-sm text-[#b5b6b0] leading-relaxed">
+                {cap.description}
+              </p>
             </m.div>
           ))}
         </m.div>

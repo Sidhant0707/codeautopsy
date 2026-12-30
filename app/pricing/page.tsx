@@ -84,13 +84,13 @@ const PRICING_PLANS: PricingPlan[] = [
   {
     name: "Intern", price: "$0", period: "/forever",
     description: "For learning, scouting, and lightweight repo analysis.",
-    features: ["5 autopsies / day (3 without signing in)", "GPT-OSS models on Groq", "Full-repo architecture maps"],
+    features: ["5 autopsies / day (3 without signing in)", "GPT-OSS models on Groq", "Full-repo architecture maps", "Markdown report exports"],
     cta: "Get Started", isPrimary: false, status: "active", href: "/",
   },
   {
     name: "Specialist", price: "$2", period: "/mo",
     description: "For engineers using CodeAutopsy in daily work.",
-    features: ["100 autopsies / day", "Private repositories (GitHub App)", "Advanced model routing", "Markdown exports", "Larger repo chat context"],
+    features: ["100 autopsies / day", "Private repositories (GitHub App)", "PR Impact, Stability & Dead Code insights", "Advanced model routing", "Larger repo chat context"],
     cta: "Upgrade to Specialist", isPrimary: true, status: "active", badge: "Early Access", href: "/pricing",
   },
   {

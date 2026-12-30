@@ -14,25 +14,25 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CodeAutopsy | AI-Powered Codebase Visualization",
+  title: "CodeAutopsy | Codebase Intelligence & Dependency Exploration",
   description:
-    "Stop wrestling with unfamiliar code. CodeAutopsy analyzes GitHub repositories to provide visual architecture, execution flows, and AI-driven insights in minutes.",
+    "Explore repository architecture, trace dependencies, diagnose stack traces, review PR impact, and inspect supported apps in Live X-ray.",
   metadataBase: new URL("https://codeautopsy-lyart.vercel.app"),
   verification: {
     google: "c00IopCIPszhIWL0_m1d65gf9IbpT_CUR0gTQnafufQ",
   },
   openGraph: {
-    title: "CodeAutopsy | Dissect Any Codebase",
+    title: "CodeAutopsy | See Inside Your Codebase",
     description:
-      "AI-powered architecture maps and execution flows for any GitHub repository. Understand code faster.",
+      "Interactive dependency maps, error diagnostics, PR impact analysis, and optional Live X-ray runtime tracing for GitHub repositories.",
     url: "https://codeautopsy-lyart.vercel.app",
     siteName: "CodeAutopsy",
     images: [
       {
         url: "/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "CodeAutopsy Visual Architecture Analysis",
+        width: 2400,
+        height: 1260,
+        alt: "CodeAutopsy Codebase Intelligence",
       },
     ],
     locale: "en_US",
@@ -40,9 +40,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "CodeAutopsy | Dissect Any Codebase",
+    title: "CodeAutopsy | See Inside Your Codebase",
     description:
-      "Understand any codebase in minutes. AI-powered visual architecture and execution flows.",
+      "Explore architecture, trace dependencies, diagnose errors, and assess what a change could affect.",
     creator: "@Sidhant07",
     images: ["/og-image.png"],
   },

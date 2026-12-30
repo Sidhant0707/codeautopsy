@@ -25,6 +25,20 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/live/start": ["./public/live-runner/**/*"],
   },
+  // Versioned Archive hero & B1 animation assets are immutable; bump path segment (e.g. /archive/v2/) to bust caches.
+  async headers() {
+    return [
+      {
+        source: "/archive/v1/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;
