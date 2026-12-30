@@ -5,7 +5,7 @@ import { FaXTwitter } from "react-icons/fa6";
 
 export default function Footer() {
   return (
-    <footer className="py-16 sm:py-20 px-4 sm:px-6 border-t border-white/[0.05] relative z-10 bg-[#080908]">
+    <footer className="py-16 sm:py-20 px-4 sm:px-6 border-t border-white/[0.06] relative z-10 bg-[#050505]">
       <div className="max-w-7xl mx-auto">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-10 sm:gap-12 mb-12 sm:mb-16">
           <div className="sm:col-span-2 md:col-span-1">
@@ -22,8 +22,8 @@ export default function Footer() {
               </span>
             </div>
             <p className="text-slate-400 text-sm leading-relaxed max-w-xs">
-              AI-powered codebase analysis for developers who need context
-              quickly.
+              Codebase intelligence for exploring architecture, runtime
+              behavior, diagnostics, and change impact.
             </p>
           </div>
 

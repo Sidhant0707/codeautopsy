@@ -58,22 +58,22 @@ export function SectionHeader({
     >
       <m.div
         variants={fadeUp}
-        className="mb-6 inline-flex items-center gap-2 rounded-md border border-white/[0.08] bg-white/[0.03] px-3 py-1.5"
+        className="mb-6 inline-flex items-center gap-2 rounded-md border border-white/[0.09] bg-[#0a0b0b] px-3 py-1.5"
       >
-        <Icon className="h-3.5 w-3.5 text-slate-300" />
-        <span className="text-[10px] font-bold uppercase tracking-[0.24em] text-slate-400">
+        <Icon className="h-3.5 w-3.5 text-[#d5e65b]" />
+        <span className="text-[11px] uppercase tracking-[0.16em] text-[#b5b6b0] [font-family:var(--font-archive-mono),var(--font-mono),monospace]">
           {eyebrow}
         </span>
       </m.div>
       <m.h2
         variants={fadeUp}
-        className="text-3xl font-bold tracking-tight text-white sm:text-4xl md:text-5xl leading-tight"
+        className="text-3xl font-bold tracking-[-0.03em] text-[#f2f1ed] sm:text-4xl md:text-5xl leading-[1.08]"
       >
         {title}
       </m.h2>
       <m.p
         variants={fadeUp}
-        className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-slate-400 sm:text-lg"
+        className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-[#b5b6b0] sm:text-lg"
       >
         {description}
       </m.p>

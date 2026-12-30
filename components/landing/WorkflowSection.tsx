@@ -4,7 +4,6 @@ import { m } from "framer-motion";
 import { Cpu } from "lucide-react";
 import {
   SectionHeader,
-  Card3D,
   stagger,
   fadeUp,
   ease,
@@ -15,97 +14,91 @@ export default function WorkflowSection() {
   return (
     <section
       id="about"
-      className="py-24 sm:py-32 px-4 sm:px-6 bg-black/40 relative z-10 border-y border-white/[0.05] scroll-mt-32"
+      className="py-24 sm:py-32 px-4 sm:px-6 bg-[#050505] relative z-10 border-y border-white/[0.06] scroll-mt-28"
     >
       <div className="max-w-7xl mx-auto">
         <SectionHeader
           eyebrow="How it works"
-          title="A repo walkthrough without the calendar invite."
-          description="CodeAutopsy creates a structured first read: where to start, what depends on what, what looks risky, and what deserves a closer human review."
+          title="Deterministic structure first. AI context second."
+          description="CodeAutopsy builds a real dependency model before calling an LLM, so explanations stay anchored to files, imports, and entry points."
           icon={Cpu}
         />
 
-        <div className="grid lg:grid-cols-2 gap-12 sm:gap-16 items-center mt-16">
-          <m.div
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true }}
-            variants={stagger}
-            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1"
-          >
-            {workflow.map((item, index) => (
-              <m.div
-                key={item.title}
-                variants={fadeUp}
-                className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-6 transition-all hover:bg-white/[0.04]"
-              >
-                <div className="mb-4 flex items-center justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-md border border-white/[0.08] bg-black/25">
-                    <item.icon className="h-5 w-5 text-slate-300" />
-                  </div>
-                  <span className="font-mono text-xs text-slate-600">
-                    0{index + 1}
-                  </span>
-                </div>
-                <h3 className="text-lg font-bold text-white mb-2">
+        {/* Connected horizontal progression on desktop, vertical rail on mobile */}
+        <m.ol
+          initial="hidden"
+          whileInView="visible"
+          viewport={{ once: true, margin: "-60px" }}
+          variants={stagger}
+          className="relative mt-16 grid grid-cols-1 lg:grid-cols-4 gap-10 lg:gap-8 list-none p-0 m-0"
+        >
+          {/* Desktop connecting line */}
+          <div
+            aria-hidden="true"
+            className="hidden lg:block absolute left-4 right-4 top-[17px] h-px bg-white/[0.12]"
+          />
+          {/* Mobile vertical connecting rail */}
+          <div
+            aria-hidden="true"
+            className="lg:hidden absolute left-[17px] top-4 bottom-4 w-px bg-white/[0.12]"
+          />
+
+          {workflow.map((item, index) => (
+            <m.li
+              key={item.title}
+              variants={fadeUp}
+              className="relative flex lg:flex-col items-start gap-5 lg:gap-5"
+            >
+              <div className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#d5e65b]/50 bg-[#050505] text-[11px] font-bold text-[#d5e65b] [font-family:var(--font-archive-mono),var(--font-mono),monospace]">
+                0{index + 1}
+              </div>
+
+              <div className="min-w-0 pt-0.5 lg:pt-2">
+                <h3 className="text-lg font-bold text-[#f2f1ed] mb-2 tracking-[-0.015em]">
                   {item.title}
                 </h3>
-                <p className="text-sm leading-relaxed text-slate-400">
+                <p className="text-sm leading-relaxed text-[#b5b6b0]">
                   {item.text}
                 </p>
-              </m.div>
-            ))}
-          </m.div>
-
-          <m.div
-            initial={{ opacity: 0, x: 50 }}
-            whileInView={{ opacity: 1, x: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.8, ease }}
-          >
-            <Card3D>
-              <div className="relative rounded-2xl border border-white/[0.08] bg-[#0a0a0a]/90 overflow-hidden shadow-2xl h-full min-h-[400px]">
-                <m.div
-                  className="absolute inset-0 w-full h-[15%] bg-gradient-to-b from-transparent via-white/[0.05] to-transparent pointer-events-none z-50"
-                  animate={{ y: ["-20%", "120%"] }}
-                  transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
-                  style={{ willChange: "transform" }}
-                />
-
-                <div className="flex items-center gap-2 px-4 py-3 bg-white/[0.02] border-b border-white/[0.05] relative z-40">
-                  <div className="w-3 h-3 rounded-full bg-[#ff5f57]/80" />
-                  <div className="w-3 h-3 rounded-full bg-[#febc2e]/80" />
-                  <div className="w-3 h-3 rounded-full bg-[#28c840]/80" />
-                  <span className="ml-2 text-[10px] sm:text-[11px] font-mono text-slate-500 truncate">
-                    analyzing: facebook/react
-                  </span>
-                </div>
-
-                <div className="p-6 sm:p-8 font-mono text-sm sm:text-base space-y-4 relative z-40">
-                  <div className="text-slate-600">$ codeautopsy scan</div>
-                  <div className="text-emerald-500">
-                    ✓ Fetching repository...
-                  </div>
-                  <div className="text-emerald-500">
-                    ✓ Building dependency graph...
-                  </div>
-                  <div className="text-yellow-500 flex items-center gap-3">
-                    <m.span
-                      animate={{ opacity: [1, 0.3, 1] }}
-                      transition={{ duration: 1.5, repeat: Infinity }}
-                    >
-                      ⟳
-                    </m.span>
-                    Analyzing architecture...
-                  </div>
-                  <div className="text-slate-500 text-xs sm:text-sm mt-8 pt-6 border-t border-white/[0.05]">
-                    206 files • 15,847 lines • 12 entry points
-                  </div>
-                </div>
               </div>
-            </Card3D>
-          </m.div>
-        </div>
+            </m.li>
+          ))}
+        </m.ol>
+
+        {/* Secondary illustrative CLI strip */}
+        <m.div
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.65, ease }}
+          className="mt-16 pt-8 border-t border-white/[0.06] grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-6 items-start"
+        >
+          <div>
+            <div className="text-[11px] uppercase tracking-[0.14em] text-[#8d8f89] [font-family:var(--font-archive-mono),var(--font-mono),monospace]">
+              CLI &amp; REST API
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-[#8d8f89]">
+              Illustrative terminal output. Sandbox execution (Live X-ray) runs only when
+              requested inside the web app.
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-white/[0.07] bg-[#080909] px-5 py-4 text-xs sm:text-[13px] space-y-1.5 overflow-x-auto [font-family:var(--font-archive-mono),var(--font-mono),monospace]">
+            <div className="text-[#f2f1ed]">
+              <span className="text-[#8d8f89]">$ </span>npx codeautopsy-cli analyze
+              https://github.com/owner/repo
+            </div>
+            <div className="text-[#b5b6b0]">
+              <span className="text-[#d5e65b]">›</span> Calls POST /api/v1/analyze ·
+              optional <span className="text-[#f2f1ed]">CODEAUTOPSY_API_KEY</span> for
+              higher hourly limits
+            </div>
+            <div className="text-[#8d8f89]">
+              · Prints branch, file &amp; edge counts, cache status, static health grade,
+              and top 3 role-tagged files
+            </div>
+          </div>
+        </m.div>
       </div>
     </section>
   );
