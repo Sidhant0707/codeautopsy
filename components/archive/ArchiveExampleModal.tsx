@@ -18,6 +18,9 @@ import {
 import type { PlaybackMetricsSummary } from "@/lib/archive/playback-metrics";
 import styles from "./ArchiveHero.module.css";
 
+// Cap the wait for the first paint, independently of the background download budget.
+const ENTRY_WAIT_MS = 350;
+
 const STEPS = [
   {
     step: 1,
@@ -149,6 +152,8 @@ export default function ArchiveExampleModal({
 
   const loaderRef = useRef<ProgressiveArchiveLoader | null>(null);
   const rafRef = useRef<number | null>(null);
+  const entryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const turnProgressRef = useRef(0);
   const opTokenRef = useRef(0);
   const stepRef = useRef<0 | 1>(0);
   const simulateFaultRef = useRef(false);
@@ -209,15 +214,19 @@ export default function ArchiveExampleModal({
     });
   }, [pushLog, syncDiag]);
 
+  const revealExample = useCallback(() => {
+    if (entryTimerRef.current !== null) {
+      clearTimeout(entryTimerRef.current);
+      entryTimerRef.current = null;
+    }
+    dialogRef.current?.removeAttribute("data-awaiting-entry");
+  }, []);
+
+  // Cancelling the clock must not uncover the previous still during a reversal.
   const stopAnim = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
-    }
-    const c = canvasRef.current;
-    if (c) {
-      c.classList.remove(styles.exampleCanvasVisible);
-      c.hidden = true;
     }
     if (imgS1Ref.current) imgS1Ref.current.style.opacity = "";
     if (bridgeRef.current) {
@@ -229,7 +238,7 @@ export default function ArchiveExampleModal({
   const drawBitmap = useCallback((bmp: ImageBitmap) => {
     const canvas = canvasRef.current;
     const frame = frameRef.current;
-    if (!canvas || !frame) return;
+    if (!canvas || !frame) return false;
     const rect = frame.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const tw = Math.max(1, Math.round(rect.width * dpr));
@@ -239,7 +248,7 @@ export default function ArchiveExampleModal({
       canvas.height = th;
     }
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return false;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, tw, th);
@@ -258,6 +267,7 @@ export default function ArchiveExampleModal({
     } else {
       transitionDrawsRef.current += 1;
     }
+    return true;
   }, []);
 
   const positionSocket = useCallback(
@@ -345,7 +355,7 @@ export default function ArchiveExampleModal({
           bw,
           bh,
           usageOffX,
-          isNarrow && turnU > 0.5 ? -gap - 24 : -gap,
+          -gap - (isNarrow ? 24 * smoothstep(0.3, 0.65, turnU) : 0),
         ),
         positionSocket(
           dotConstRef.current,
@@ -367,8 +377,30 @@ export default function ArchiveExampleModal({
   const settleStaticHold = useCallback(
     (idx: 0 | 1) => {
       stopAnim();
+      turnProgressRef.current = idx;
       if (imgS1Ref.current) imgS1Ref.current.classList.toggle(styles.exampleImgActive, idx === 0);
       if (imgS2Ref.current) imgS2Ref.current.classList.toggle(styles.exampleImgActive, idx === 1);
+      const still = idx === 0 ? imgS1Ref.current : imgS2Ref.current;
+      const canvas = canvasRef.current;
+      if (canvas && !canvas.hidden && still) {
+        // Leave the final painted frame on screen until its replacement is decoded.
+        const token = opTokenRef.current;
+        void still
+          .decode()
+          .then(() => {
+            if (
+              mountedRef.current &&
+              token === opTokenRef.current &&
+              isSettledHoldRef.current &&
+              stepRef.current === idx
+            ) {
+              canvas.hidden = true;
+            }
+          })
+          .catch(() => {
+            // Keep the painted endpoint if the high-resolution image fails.
+          });
+      }
       if (headerRef.current) headerRef.current.style.opacity = "1";
       if (footerRef.current) footerRef.current.style.opacity = "1";
 
@@ -387,10 +419,11 @@ export default function ArchiveExampleModal({
 
       // Flush decoded GPU/CPU bitmaps while resting on crisp high-res A still
       isSettledHoldRef.current = true;
+      revealExample();
       loaderRef.current?.decoder.flushDecodedBitmaps();
       syncDiag(idx === 0 ? "step_1_hold_A" : "step_2_hold_A");
     },
-    [stopAnim, updateExampleLabels, syncDiag],
+    [stopAnim, updateExampleLabels, syncDiag, revealExample],
   );
 
   const playMobileBridge = useCallback(
@@ -404,6 +437,7 @@ export default function ArchiveExampleModal({
         return;
       }
       const tStart = performance.now();
+      isSettledHoldRef.current = false;
       const spec = ARCHIVE_SOCKET_UV.step1;
       const tick = (now: number) => {
         if (myTok !== opTokenRef.current || !mountedRef.current) return;
@@ -424,6 +458,7 @@ export default function ArchiveExampleModal({
           0,
           0,
         );
+        if (entryTimerRef.current !== null) revealExample();
         if (rawU < 1) {
           rafRef.current = requestAnimationFrame(tick);
         } else {
@@ -436,7 +471,7 @@ export default function ArchiveExampleModal({
       };
       rafRef.current = requestAnimationFrame(tick);
     },
-    [stopAnim, updateExampleLabels],
+    [stopAnim, updateExampleLabels, revealExample],
   );
 
   const playB1Transition = useCallback(
@@ -469,12 +504,16 @@ export default function ArchiveExampleModal({
       const isRev = kind === "entry_rev" || kind === "turn_rev";
       const durMs = isEntry ? ARCHIVE_TIMING.entryMs : ARCHIVE_TIMING.turnMs;
       const dir: 1 | -1 = isRev ? -1 : 1;
-      const startIdx = isRev ? seq.length - 1 : 0;
+      // Previous/Next can interrupt a turn. Resume at the frame actually on screen.
+      const startU = isEntry ? (isRev ? 1 : 0) : turnProgressRef.current;
+      const startIdx = Math.round(startU * (seq.length - 1));
 
       // Pre-decode initial sliding window before showing canvas
       const warm: Promise<ImageBitmap | null>[] = [];
-      for (let k = 0; k < Math.min(DEFAULT_LOOKAHEAD + 2, seq.length); k++) {
-        warm.push(loader.decoder.requestDecode(seq[startIdx + dir * k].id));
+      for (let k = 0; k < DEFAULT_LOOKAHEAD + 2; k++) {
+        const frame = seq[startIdx + dir * k];
+        if (!frame) break;
+        warm.push(loader.decoder.requestDecode(frame.id));
       }
 
       isSettledHoldRef.current = false;
@@ -484,10 +523,9 @@ export default function ArchiveExampleModal({
 
       Promise.all(warm.slice(0, 3)).then(() => {
         if (myTok !== opTokenRef.current || !mountedRef.current) return;
-        // Start the clock after warm-up. Until a frame is ready, keep
-        // the still visible instead of exposing a stale or blank canvas.
-        const tStart = performance.now();
-        let lastNow = tStart;
+        // Start at the first paint so a busy main thread cannot skip the first frame.
+        let tStart: number | undefined;
+        let lastNow = performance.now();
         const tick = (now: number) => {
           if (myTok !== opTokenRef.current || !mountedRef.current) return;
           if (loader.decoder.failedCount > 0) {
@@ -499,9 +537,8 @@ export default function ArchiveExampleModal({
           }
           const dt = Math.max(0, now - lastNow);
           lastNow = now;
-          const elapsed = now - tStart;
-          const rawU = clamp01(elapsed / durMs);
-          const u = isRev ? 1 - rawU : rawU;
+          tStart ??= now;
+          const u = clamp01(startU + (dir * (now - tStart)) / durMs);
           const idx = Math.min(
             seq.length - 1,
             Math.max(0, Math.round(u * (seq.length - 1))),
@@ -517,11 +554,17 @@ export default function ArchiveExampleModal({
 
           const bmp = loader.decoder.get(fRec.id);
           if (bmp) {
-            drawBitmap(bmp);
+            if (!drawBitmap(bmp)) {
+              loader.cancel();
+              setFallbackMsg("Animation unavailable. Showing high-resolution static views.");
+              onDone(loader.decoder.metrics.summary());
+              return;
+            }
             if (!hasDrawnFrame && canvas) {
               canvas.hidden = false;
-              canvas.classList.add(styles.exampleCanvasVisible);
+              if (isEntry) revealExample();
             }
+            if (!isEntry) turnProgressRef.current = idx / Math.max(1, seq.length - 1);
             hasDrawnFrame = true;
             loader.decoder.metrics.recordTick(idx, dir, "rendered", dt);
           } else if (hasDrawnFrame) {
@@ -531,7 +574,7 @@ export default function ArchiveExampleModal({
             loader.decoder.metrics.recordTick(idx, dir, "dropped", dt);
           }
 
-          if (isEntry) {
+          if (bmp && isEntry) {
             const ms = ARCHIVE_TIMING.entryMs * u;
             const aS1 = smoothstep(180, 450, ms);
             if (headerRef.current)
@@ -539,14 +582,14 @@ export default function ArchiveExampleModal({
             if (footerRef.current)
               footerRef.current.style.opacity = aS1.toFixed(3);
             updateExampleLabels(fRec.sockets, aS1, aS1, 0, 0);
-          } else {
+          } else if (bmp) {
             const ms = ARCHIVE_TIMING.turnMs * u;
             const aRoute = 1 - smoothstep(0, 165, ms);
             const aConst = smoothstep(380, 600, ms);
             updateExampleLabels(fRec.sockets, aRoute, 1, aConst, u);
           }
 
-          if (rawU < 1) {
+          if (isRev ? u > 0 : u < 1) {
             rafRef.current = requestAnimationFrame(tick);
           } else {
             rafRef.current = null;
@@ -556,7 +599,7 @@ export default function ArchiveExampleModal({
         rafRef.current = requestAnimationFrame(tick);
       });
     },
-    [stopAnim, playMobileBridge, drawBitmap, updateExampleLabels],
+    [stopAnim, playMobileBridge, drawBitmap, updateExampleLabels, revealExample],
   );
 
   const handleClose = useCallback(() => {
@@ -623,15 +666,28 @@ export default function ArchiveExampleModal({
     });
     loaderRef.current = loader;
 
-    // Stage 0: Immediately paint stationary high-res A Step 1 — NEVER block on 69 frames!
-    settleStaticHold(0);
-
     const myTok = opTokenRef.current;
     turnPreloadStartedRef.current = false;
+    // Show either the entry or Step 1, never Step 1 followed by a late entry.
+    // A timeout can also happen while the first bitmaps are being decoded.
+    const skipEntry = () => {
+      if (myTok !== opTokenRef.current || entryTimerRef.current === null) return;
+      opTokenRef.current += 1;
+      settleStaticHold(stepRef.current);
+      ensureTurnPreload();
+    };
+    if (staticOnly) {
+      settleStaticHold(0);
+    } else {
+      entryTimerRef.current = setTimeout(skipEntry, ENTRY_WAIT_MS);
+    }
     void loader.loadEntry().then((entryRes) => {
       if (!mountedRef.current || loaderRef.current !== loader) return;
       pushLog(`Entry stage: ${entryRes.stage}`);
-      if (entryRes.stage !== "entry_ready") return;
+      if (entryRes.stage !== "entry_ready") {
+        skipEntry();
+        return;
+      }
 
       // Only auto-play entry if the visitor has NOT already interacted and this token is still current.
       if (myTok === opTokenRef.current && entryRes.canPlayEntry && loader.shouldAutoPlayEntry()) {
@@ -651,7 +707,9 @@ export default function ArchiveExampleModal({
     });
 
     const onResize = () => {
-      if (rafRef.current === null) settleStaticHold(stepRef.current);
+      if (entryTimerRef.current === null && isSettledHoldRef.current) {
+        settleStaticHold(stepRef.current);
+      }
     };
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onMotionChange = () => {
@@ -670,6 +728,7 @@ export default function ArchiveExampleModal({
       } else if (e.key === "ArrowLeft") {
         goStep(0);
       } else if (e.key === "Tab" && dialogRef.current) {
+        skipEntry();
         const items = Array.from(
           dialogRef.current.querySelectorAll<HTMLElement>(
             'button:not([disabled]):not([hidden]), a[href]',
@@ -695,6 +754,8 @@ export default function ArchiveExampleModal({
     return () => {
       mountedRef.current = false;
       opTokenRef.current += 1;
+      if (entryTimerRef.current !== null) clearTimeout(entryTimerRef.current);
+      entryTimerRef.current = null;
       cancelAnimationFrame(rafFocus);
       stopAnim();
       loader.cancel();
@@ -753,6 +814,7 @@ export default function ArchiveExampleModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="archive-ex-title"
+      data-awaiting-entry=""
       className={styles.exampleDialog}
     >
       <div className={styles.srOnly} role="status" aria-live="polite" aria-atomic="true">
@@ -772,6 +834,7 @@ export default function ArchiveExampleModal({
         <Image
           ref={imgS1Ref}
           src={ARCHIVE_STILLS.step1}
+          loading="eager"
           alt=""
           fill
           unoptimized
@@ -781,6 +844,7 @@ export default function ArchiveExampleModal({
         <Image
           ref={imgS2Ref}
           src={ARCHIVE_STILLS.step2}
+          loading="eager"
           alt=""
           fill
           unoptimized

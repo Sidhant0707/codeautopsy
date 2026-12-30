@@ -648,6 +648,15 @@
   overflow-y: auto;
 }
 
+/* Keep the landing page in place until the first drawable frame or static fallback. */
+.exampleDialog[data-awaiting-entry] {
+  opacity: 0;
+}
+
+.exampleDialog[data-awaiting-entry] > * {
+  pointer-events: none;
+}
+
 .exampleStage {
   position: absolute;
   inset: 0;
@@ -665,8 +674,6 @@
   object-fit: cover;
   object-position: center 50%;
   opacity: 0;
-  transition: opacity 160ms var(--archive-ease);
-  will-change: opacity, transform;
 }
 
 .exampleImgActive {
@@ -692,13 +699,12 @@
   height: 100%;
   display: block;
   z-index: 1;
-  opacity: 0;
   pointer-events: none;
-  transition: opacity 55ms linear;
 }
 
-.exampleCanvasVisible {
-  opacity: 1;
+/* The final canvas frame and its still must swap in a single paint. */
+.exampleCanvas[hidden] {
+  display: none;
 }
 
 .fallbackBanner {
@@ -1242,8 +1248,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .exampleImg,
-  .exampleCanvas,
   .localDisclosureScrim {
     transition: none;
   }
