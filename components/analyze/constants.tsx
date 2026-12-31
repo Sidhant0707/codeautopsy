@@ -29,6 +29,7 @@ export type TabType = (typeof TAB_CONFIG)[number]["id"];
 // ─── Map View Configuration ───────────────────────────────────────────────────
 
 export const MAP_VIEW_CONFIG = [
+  { id: "system_design" as const, label: "System Design" },
   { id: "graph" as const, label: "Dependency Flow" },
   { id: "directory" as const, label: "Folder Structure" },
   { id: "treemap" as const, label: "Codebase Weight" },
