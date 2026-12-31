@@ -6,6 +6,8 @@ import { Loader2, AlertTriangle } from "lucide-react";
 
 interface Props {
   chart: string;
+  minHeightClass?: string;
+  errorMessage?: string;
 }
 
 const MERMAID_CONFIG = {
@@ -35,7 +37,7 @@ const MERMAID_CONFIG = {
 import type mermaidType from "mermaid";
 let mermaidInitPromise: Promise<typeof mermaidType> | null = null;
 
-const MermaidDiagram = memo(({ chart }: Props) => {
+const MermaidDiagram = memo(({ chart, minHeightClass = "min-h-[200px]", errorMessage = "The AI generated invalid flowchart syntax." }: Props) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isRendering, setIsRendering] = useState(true);
   const [renderError, setRenderError] = useState<string | null>(null);
@@ -82,7 +84,7 @@ const MermaidDiagram = memo(({ chart }: Props) => {
       } catch (err) {
         console.error("Mermaid Render Exception:", err);
         if (isMounted) {
-          setRenderError("The AI generated invalid flowchart syntax.");
+          setRenderError(errorMessage);
           setIsRendering(false);
         }
       }
@@ -96,10 +98,10 @@ const MermaidDiagram = memo(({ chart }: Props) => {
         containerEl.innerHTML = "";
       }
     };
-  }, [chart]);
+  }, [chart, errorMessage]);
 
   return (
-    <div className="relative w-full min-h-[200px] flex items-center justify-center rounded-xl bg-black/20 border border-white/5 overflow-hidden">
+    <div className={`relative w-full ${minHeightClass} flex items-center justify-center rounded-xl bg-black/20 border border-white/5 overflow-hidden`}>
       <AnimatePresence mode="wait">
         {isRendering && (
           <motion.div

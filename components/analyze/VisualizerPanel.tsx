@@ -12,6 +12,10 @@ import { RepoData } from "@/lib/types/analyze";
 import SkeletonLoader from "@/components/analyze/SkeletonLoader";
 import InfoTooltip from "@/components/InfoTooltip";
 
+const SystemDesignVisualizer = dynamic(
+  () => import("@/components/SystemDesignVisualizer"),
+  { loading: () => <SkeletonLoader />, ssr: false },
+);
 const ArchitectureMap = dynamic(() => import("@/components/ArchitectureMap"), {
   loading: () => <SkeletonLoader />,
   ssr: false,
@@ -26,6 +30,8 @@ const DirectoryTreeVisualizer = dynamic(
 );
 
 const MAP_VIEW_TOOLTIPS: Record<string, string> = {
+  system_design:
+    "Deterministic Low-Level Design (LLD) and High-Level Design (HLD) diagrams built from your dependency graph and symbols.",
   graph:
     "Force-directed graph of file imports. Click any node to trace its Blast Radius.",
   directory:
@@ -132,7 +138,9 @@ export default function VisualizerPanel({
       {/* ── Map area ──────────────────────────────────────────────────── */}
       <div className="flex-1 w-full rounded-2xl border border-white/10 overflow-hidden bg-black shadow-2xl relative">
         <ErrorBoundary fallbackMessage="Failed to render architecture map.">
-          {mapView === "graph" ? (
+          {mapView === "system_design" ? (
+            <SystemDesignVisualizer data={data} />
+          ) : mapView === "graph" ? (
             data.dependencyGraph &&
             Object.keys(data.dependencyGraph).length > 0 ? (
               <ArchitectureMap
