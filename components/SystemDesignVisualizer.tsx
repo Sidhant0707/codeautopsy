@@ -12,10 +12,12 @@ import {
   Layers,
   GitBranch,
   Braces,
+  Server,
 } from "lucide-react";
 import type { RepoData } from "@/lib/types/analyze";
 import { buildHLD } from "@/lib/design/hld-builder";
 import { buildLLD } from "@/lib/design/lld-builder";
+import { pluralize } from "@/lib/design/layers";
 import MermaidDiagram from "@/components/MermaidDiagram";
 import InfoTooltip from "@/components/InfoTooltip";
 
@@ -139,11 +141,7 @@ function DiagramCard({
       </div>
 
       {/* Optional Metadata Footer */}
-      {footer && (
-        <div className="px-4 sm:px-5 pb-4 pt-0">
-          {footer}
-        </div>
-      )}
+      {footer && <div className="px-4 sm:px-5 pb-4 pt-0">{footer}</div>}
     </section>
   );
 }
@@ -172,6 +170,8 @@ export default function SystemDesignVisualizer({
     );
   }
 
+  const omittedEntries = Object.entries(lld.manifest.omittedByLayer);
+
   return (
     <div className="w-full h-full overflow-y-auto custom-scrollbar bg-[#070707] p-4 sm:p-5">
       <div className="max-w-7xl mx-auto space-y-4 pb-6">
@@ -182,16 +182,21 @@ export default function SystemDesignVisualizer({
               Deterministic · 0 AI Tokens
             </span>
             <span className="inline-flex items-center gap-1.5 text-[10px] font-mono px-2 py-1 rounded-lg border border-white/10 bg-white/[0.03] text-slate-400">
+              <Server className="w-3 h-3 text-slate-500" />
+              {pluralize(hld.runtimes.length, "runtime")}
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-mono px-2 py-1 rounded-lg border border-white/10 bg-white/[0.03] text-slate-400">
               <Layers className="w-3 h-3 text-slate-500" />
-              {hld.layers.length} layers
+              {pluralize(hld.layers.length, "layer")}
             </span>
             <span className="inline-flex items-center gap-1.5 text-[10px] font-mono px-2 py-1 rounded-lg border border-white/10 bg-white/[0.03] text-slate-400">
               <Braces className="w-3 h-3 text-slate-500" />
-              {lld.modules.length} core modules · {lld.symbolCount} symbols
+              {lld.manifest.shownCount}/{lld.manifest.totalCandidateCount} modules ·{" "}
+              {pluralize(lld.symbolCount, "symbol")}
             </span>
             <span className="inline-flex items-center gap-1.5 text-[10px] font-mono px-2 py-1 rounded-lg border border-white/10 bg-white/[0.03] text-slate-400">
               <GitBranch className="w-3 h-3 text-slate-500" />
-              {hld.totalEdges} imports mapped
+              {pluralize(hld.totalEdges, "import")}
             </span>
           </div>
           <span className="text-[10px] font-mono text-slate-600 uppercase tracking-widest">
@@ -203,35 +208,61 @@ export default function SystemDesignVisualizer({
         <DiagramCard
           title="Low-Level Design (LLD)"
           badge="Class Diagram"
-          subtitle="Top core modules, extracted symbols, and direct import relationships"
-          tooltip="Built deterministically from the dependency graph, PageRank scores, and extracted top-level symbols (zero LLM calls)."
+          subtitle="Runtime-grouped core modules, public-first symbols (+/- visibility), and UML dependency edges"
+          tooltip="Built deterministically with runtime/layer quotas, public-first symbol sorting, refined stereotypes (<<client>>, <<repository>>, <<schema>>), and dashed ..> dependency arrows."
           icon={<Blocks className="w-4 h-4 text-violet-400" />}
           accentClass="border-violet-500/25 bg-violet-500/10"
           mermaid={lld.mermaid}
           minHeightClass="min-h-[300px]"
           errorMessage="Could not render the generated LLD class diagram."
           footer={
-            lld.modules.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {lld.modules.map((mod) => (
-                  <span
-                    key={mod.path}
-                    title={mod.role ? `${mod.path} — ${mod.role}` : mod.path}
-                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-white/8 bg-white/[0.02] text-[10px] font-mono text-slate-400"
-                  >
-                    <span className="text-violet-400/90 font-bold">
-                      {mod.layer}
-                    </span>
-                    <span className="text-slate-300">{mod.name}</span>
-                    {mod.symbols.length > 0 && (
-                      <span className="text-slate-600">
-                        ({mod.symbols.length})
+            <div className="space-y-2.5">
+              {lld.modules.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {lld.modules.map((mod) => (
+                    <span
+                      key={mod.path}
+                      title={mod.role ? `${mod.path} — ${mod.role}` : mod.path}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-white/8 bg-white/[0.02] text-[10px] font-mono text-slate-400"
+                    >
+                      <span className="text-violet-400/90 font-bold">
+                        {mod.stereotype}
                       </span>
-                    )}
+                      <span className="text-slate-300">{mod.name}</span>
+                      {mod.symbols.length > 0 && (
+                        <span className="text-slate-600">
+                          ({mod.symbols.length})
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Explicit truncation & filtering manifest */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-slate-500 pt-1 border-t border-white/5">
+                <span>
+                  Showing <span className="text-slate-300">{lld.manifest.shownCount}</span> of{" "}
+                  <span className="text-slate-300">{lld.manifest.totalCandidateCount}</span> source modules
+                </span>
+                {lld.manifest.omittedCount > 0 && (
+                  <span>
+                    · {lld.manifest.omittedCount} omitted (
+                    {omittedEntries.map(([layer, count]) => `${layer}: ${count}`).join(", ")})
                   </span>
-                ))}
+                )}
+                {lld.manifest.foldedTrivialCount > 0 && (
+                  <span>
+                    · {pluralize(lld.manifest.foldedTrivialCount, "marker file")} folded (__init__/version)
+                  </span>
+                )}
+                {lld.manifest.excludedNonCodeCount > 0 && (
+                  <span>
+                    · {pluralize(lld.manifest.excludedNonCodeCount, "test/data file")} excluded
+                  </span>
+                )}
               </div>
-            ) : undefined
+            </div>
           }
         />
 
@@ -239,40 +270,52 @@ export default function SystemDesignVisualizer({
         <DiagramCard
           title="High-Level Design (HLD)"
           badge="Architecture Flow"
-          subtitle="Layered system overview, representative files, cross-layer edges & detected services"
-          tooltip="Built deterministically by grouping files into architectural layers and collapsing cross-layer imports. External services come from detected tech stack metadata."
+          subtitle="Runtime islands (zero cross-stack buckets), pure layers, dashed client-server boundaries & external services"
+          tooltip="Files are partitioned into explicit runtime islands (e.g. Frontend Web vs Backend Python) before grouping into layers. Dashed edges mark cross-runtime boundaries and external services."
           icon={<Network className="w-4 h-4 text-sky-400" />}
           accentClass="border-sky-500/25 bg-sky-500/10"
           mermaid={hld.mermaid}
           minHeightClass="min-h-[420px]"
           errorMessage="Could not render the generated HLD architecture diagram."
           footer={
-            hld.layers.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {hld.layers.map((layer) => (
-                  <div
-                    key={layer.id}
-                    className="px-3 py-2 rounded-xl border border-white/8 bg-white/[0.02] flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="w-2 h-2 rounded-full flex-shrink-0"
-                          style={{ backgroundColor: layer.color }}
-                        />
-                        <span className="text-[10px] font-mono font-bold text-slate-200 uppercase tracking-wider truncate">
-                          {layer.label}
-                        </span>
-                      </div>
-                      <p className="text-[9px] font-mono text-slate-500 truncate mt-0.5 pl-4">
-                        {layer.topFiles
-                          .map((f) => f.split("/").pop())
-                          .join(" · ")}
-                      </p>
+            hld.runtimes.length > 0 ? (
+              <div className="space-y-3">
+                {hld.runtimes.map((rt) => (
+                  <div key={rt.id} className="space-y-1.5">
+                    <div className="flex items-center gap-2 px-1">
+                      <span
+                        className="w-2 h-2 rounded-full flex-shrink-0"
+                        style={{ backgroundColor: rt.color }}
+                      />
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-300">
+                        {rt.label}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-600">
+                        {pluralize(rt.fileCount, "file")}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-mono font-bold text-slate-400 tabular-nums flex-shrink-0">
-                      {layer.fileCount}
-                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {rt.layers.map((layer) => (
+                        <div
+                          key={layer.key}
+                          className="px-3 py-2 rounded-xl border border-white/8 bg-white/[0.02] flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-mono font-bold text-slate-200 uppercase tracking-wider truncate block">
+                              {layer.label}
+                            </span>
+                            <p className="text-[9px] font-mono text-slate-500 truncate mt-0.5">
+                              {layer.topFiles
+                                .map((f) => f.split("/").pop())
+                                .join(" · ")}
+                            </p>
+                          </div>
+                          <span className="text-[10px] font-mono font-bold text-slate-400 tabular-nums flex-shrink-0">
+                            {pluralize(layer.fileCount, "file")}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 ))}
               </div>

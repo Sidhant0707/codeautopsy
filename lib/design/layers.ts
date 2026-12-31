@@ -1,9 +1,65 @@
 // lib/design/layers.ts
-// Shared file-to-layer classification and Mermaid syntax sanitization helpers
-// for deterministic HLD and LLD diagram generation.
+// Multi-stage classification helpers for deterministic HLD and LLD diagrams:
+//   1. Filter non-code / test / trivial package-marker files
+//   2. Partition files into explicit runtime islands (no cross-stack buckets)
+//   3. Classify architectural layer + refined UML stereotype using path + AST signals
+
+export type RuntimeIslandId =
+  | "frontend"
+  | "backend_python"
+  | "backend_node"
+  | "backend_other"
+  | "infra";
+
+export interface RuntimeIslandMeta {
+  id: RuntimeIslandId;
+  label: string;
+  namespaceName: string;
+  order: number;
+  color: string;
+}
+
+export const RUNTIME_ISLANDS: Record<RuntimeIslandId, RuntimeIslandMeta> = {
+  frontend: {
+    id: "frontend",
+    label: "Frontend (Web / UI)",
+    namespaceName: "Frontend",
+    order: 0,
+    color: "#38bdf8",
+  },
+  backend_node: {
+    id: "backend_node",
+    label: "Backend (Node / TS)",
+    namespaceName: "BackendNode",
+    order: 1,
+    color: "#a78bfa",
+  },
+  backend_python: {
+    id: "backend_python",
+    label: "Backend (Python)",
+    namespaceName: "BackendPython",
+    order: 2,
+    color: "#34d399",
+  },
+  backend_other: {
+    id: "backend_other",
+    label: "Backend / Core",
+    namespaceName: "BackendCore",
+    order: 3,
+    color: "#fbbf24",
+  },
+  infra: {
+    id: "infra",
+    label: "CLI & Scripts",
+    namespaceName: "Scripts",
+    order: 4,
+    color: "#94a3b8",
+  },
+};
 
 export type ArchLayerId =
   | "entry"
+  | "client"
   | "api"
   | "service"
   | "data"
@@ -22,65 +78,78 @@ export interface ArchLayerMeta {
 export const ARCH_LAYERS: Record<ArchLayerId, ArchLayerMeta> = {
   entry: {
     id: "entry",
-    label: "Presentation & Entry Points",
+    label: "Entry & UI",
     shortLabel: "entry",
     order: 0,
     color: "#38bdf8",
   },
+  client: {
+    id: "client",
+    label: "API Client & State",
+    shortLabel: "client",
+    order: 1,
+    color: "#818cf8",
+  },
   api: {
     id: "api",
-    label: "API & Transport",
+    label: "API & Routes",
     shortLabel: "api",
-    order: 1,
+    order: 2,
     color: "#a78bfa",
   },
   service: {
     id: "service",
     label: "Core & Services",
     shortLabel: "service",
-    order: 2,
+    order: 3,
     color: "#34d399",
   },
   data: {
     id: "data",
     label: "Data & Schemas",
     shortLabel: "data",
-    order: 3,
+    order: 4,
     color: "#fbbf24",
   },
   lib: {
     id: "lib",
     label: "Shared Lib & Utils",
     shortLabel: "lib",
-    order: 4,
+    order: 5,
     color: "#94a3b8",
   },
   infra: {
     id: "infra",
     label: "Config & Scripts",
     shortLabel: "infra",
-    order: 5,
+    order: 6,
     color: "#64748b",
   },
   other: {
     id: "other",
     label: "Modules",
     shortLabel: "module",
-    order: 6,
+    order: 7,
     color: "#64748b",
   },
 };
 
-export function isTestOrDocFile(filePath: string): boolean {
-  const lower = filePath.toLowerCase();
-  const base = lower.split("/").pop() ?? lower;
+export function isNonCodeOrTestFile(filePath: string): boolean {
+  const lower = filePath.replace(/\\/g, "/").toLowerCase();
+  const segments = lower.split("/");
+  const base = segments[segments.length - 1] ?? lower;
 
   if (
-    lower.includes("/__tests__/") ||
-    lower.includes("/tests/") ||
-    lower.includes("/test/") ||
-    lower.startsWith("tests/") ||
-    lower.startsWith("test/")
+    segments.includes("__tests__") ||
+    segments.includes("tests") ||
+    segments.includes("test") ||
+    segments.includes("eval") ||
+    segments.includes("evals") ||
+    segments.includes("benchmarks") ||
+    segments.includes("benchmark") ||
+    segments.includes("fixtures") ||
+    segments.includes("node_modules") ||
+    segments.includes(".next")
   ) {
     return true;
   }
@@ -90,28 +159,213 @@ export function isTestOrDocFile(filePath: string): boolean {
     base.startsWith("test_") ||
     base.endsWith("_test.py") ||
     base.endsWith("_test.go") ||
-    base.endsWith("_spec.rb")
+    base.endsWith("_spec.rb") ||
+    /^(verify_|run_.*eval|bench)/.test(base)
   ) {
     return true;
   }
 
-  if (/\.(md|mdx|txt|rst|json|ya?ml|toml|lock|csv|svg|png|jpg|jpeg|gif|ico|css|scss)$/i.test(base)) {
+  if (
+    /\.(md|mdx|txt|rst|json|ya?ml|toml|lock|csv|svg|png|jpg|jpeg|gif|ico|css|scss|env|example|patch)$/i.test(
+      base,
+    )
+  ) {
     return true;
   }
 
   return false;
 }
 
+/**
+ * Package markers and tiny metadata files that pollute HLD/LLD diagrams
+ * when surfaced as standalone boxes.
+ */
+export function isTrivialModuleFile(filePath: string): boolean {
+  const lower = filePath.replace(/\\/g, "/").toLowerCase();
+  const base = lower.split("/").pop() ?? lower;
+
+  if (
+    base === "__init__.py" ||
+    base === "__main__.py" ||
+    base === "__version__.py" ||
+    base === "version.py" ||
+    base === "version.ts" ||
+    base === "version.js" ||
+    base === "conftest.py" ||
+    base === "setup.py" ||
+    base === "next-env.d.ts"
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Backwards-compatible alias used by older callers if any.
+ */
+export function isTestOrDocFile(filePath: string): boolean {
+  return isNonCodeOrTestFile(filePath);
+}
+
+export function isPythonFile(filePath: string): boolean {
+  return /\.py$/i.test(filePath);
+}
+
+export function isFrontendFileExtension(filePath: string): boolean {
+  return /\.(tsx|jsx|vue|svelte)$/i.test(filePath);
+}
+
+export function isJsTsFile(filePath: string): boolean {
+  return /\.[cm]?[jt]sx?$/i.test(filePath);
+}
+
+/**
+ * Detect whether a repository has a clear frontend (UI) codebase so
+ * TS/JS helpers like `api.ts` and `localStorage.ts` stay on the frontend island
+ * instead of being lumped into backend API/Data layers.
+ */
+export function detectHasFrontendUI(files: string[]): boolean {
+  return files.some(
+    (f) =>
+      isFrontendFileExtension(f) ||
+      /(^|\/)(components|pages|views|screens|frontend|web|client)(\/|$)/i.test(
+        f.replace(/\\/g, "/"),
+      ),
+  );
+}
+
+export function detectRuntime(
+  filePath: string,
+  context: {
+    hasFrontendUI: boolean;
+    hasPythonBackend: boolean;
+    frontendDirs: ReadonlySet<string>;
+  },
+): RuntimeIslandId {
+  const normalized = filePath.replace(/\\/g, "/").replace(/^\.\//, "");
+  const lower = normalized.toLowerCase();
+  const segments = lower.split("/");
+  const base = segments[segments.length - 1] ?? lower;
+
+  // Python files always live in backend_python (or infra if pure script)
+  if (isPythonFile(lower)) {
+    if (segments.includes("scripts") || segments.includes("cli")) {
+      return "infra";
+    }
+    return "backend_python";
+  }
+
+  // CLI / config / scripts
+  if (
+    segments.includes("scripts") ||
+    segments.includes("cli") ||
+    base.includes(".config.")
+  ) {
+    return "infra";
+  }
+
+  // Explicit frontend UI extensions and directories
+  if (
+    isFrontendFileExtension(lower) ||
+    segments.includes("frontend") ||
+    segments.includes("web") ||
+    segments.includes("components") ||
+    segments.includes("hooks") ||
+    segments.includes("views") ||
+    segments.includes("screens") ||
+    (segments[0] && context.frontendDirs.has(segments[0]))
+  ) {
+    return "frontend";
+  }
+
+  // Explicit Node/TS backend files
+  const isExplicitServerPath =
+    segments.includes("api") ||
+    segments.includes("server") ||
+    segments.includes("backend") ||
+    segments.includes("webhooks") ||
+    segments.includes("prisma") ||
+    segments.includes("supabase") ||
+    segments.includes("db") ||
+    segments.includes("database") ||
+    base === "route.ts" ||
+    base === "route.js" ||
+    base === "middleware.ts" ||
+    base === "middleware.js";
+
+  if (isJsTsFile(lower)) {
+    if (isExplicitServerPath && !segments.includes("frontend")) {
+      return "backend_node";
+    }
+    // Browser storage and frontend API SDK files belong on the frontend island
+    if (
+      /localstorage|sessionstorage|indexeddb/i.test(base) ||
+      (context.hasFrontendUI && context.hasPythonBackend)
+    ) {
+      return "frontend";
+    }
+    if (context.hasFrontendUI && segments.includes("lib")) {
+      return "backend_node";
+    }
+    if (context.hasFrontendUI) {
+      return "frontend";
+    }
+    return "backend_node";
+  }
+
+  return "backend_other";
+}
+
 export function classifyLayer(
   filePath: string,
   entryPointSet: ReadonlySet<string> = new Set(),
+  runtime?: RuntimeIslandId,
 ): ArchLayerId {
   const normalized = filePath.replace(/\\/g, "/").replace(/^\.\//, "");
   const lower = normalized.toLowerCase();
   const segments = lower.split("/");
   const base = segments[segments.length - 1] ?? lower;
 
-  // API / transport layer (checked before entry so app/api/* lands in api)
+  // Browser storage & frontend API SDKs stay in the `client` layer on frontend
+  if (runtime === "frontend" || isFrontendFileExtension(lower)) {
+    if (/localstorage|sessionstorage|indexeddb|storage\./i.test(base)) {
+      return "client";
+    }
+    if (
+      /(^|\/)(api|client|sdk|fetcher)\.[cm]?[jt]s$/i.test(lower) ||
+      (segments.includes("lib") && /^api\./i.test(base))
+    ) {
+      return "client";
+    }
+    if (
+      entryPointSet.has(filePath) ||
+      segments.includes("components") ||
+      segments.includes("pages") ||
+      segments.includes("views") ||
+      segments.includes("ui") ||
+      segments.includes("screens") ||
+      isFrontendFileExtension(lower)
+    ) {
+      return "entry";
+    }
+    if (segments.includes("hooks") || segments.includes("state")) {
+      return "service";
+    }
+    if (
+      segments.includes("lib") ||
+      segments.includes("utils") ||
+      segments.includes("helpers") ||
+      segments.includes("types") ||
+      segments.includes("constants") ||
+      /(env|config|util|helper|format|types)\./i.test(base)
+    ) {
+      return "lib";
+    }
+    return "client";
+  }
+
+  // API / transport layer (server routes & handlers)
   if (
     segments.includes("api") ||
     segments.includes("routes") ||
@@ -120,9 +374,11 @@ export function classifyLayer(
     segments.includes("endpoints") ||
     segments.includes("handlers") ||
     segments.includes("webhooks") ||
-    /(^|_)(api|route|router|controller|handler|webhook|middleware)\./.test(base) ||
+    /(^|_|-)(route|router|controller|handler|webhook|middleware)\./.test(base) ||
     base === "route.ts" ||
-    base === "route.js"
+    base === "route.js" ||
+    (runtime === "backend_python" &&
+      /(^|_|-)(api|explain|feedback|health)\./.test(base))
   ) {
     return "api";
   }
@@ -142,24 +398,17 @@ export function classifyLayer(
     segments.includes("store") ||
     segments.includes("storage") ||
     segments.includes("migrations") ||
-    /(^|_|-)(schema|schemas|model|models|db|database|repo|repository|storage|localstorage|supabase|redis|store)\./.test(
+    /(^|_|-)(schema|schemas|model|models|db|database|repo|repository|storage|supabase|redis|store)\./.test(
       base,
     )
   ) {
     return "data";
   }
 
-  // Presentation / UI / explicit entry points
+  // Server entry points (FastAPI/Flask/Node main.py, app.py, server.ts)
   if (
     entryPointSet.has(filePath) ||
-    segments.includes("components") ||
-    segments.includes("pages") ||
-    segments.includes("views") ||
-    segments.includes("templates") ||
-    segments.includes("ui") ||
-    segments.includes("screens") ||
-    /\.(tsx|jsx|vue|svelte)$/.test(base) ||
-    /^(page|layout|index|main|app|server)\.(ts|js|py|go|rs)$/.test(base)
+    /^(main|app|server|wsgi|asgi|index)\.(py|ts|js|go|rs)$/.test(base)
   ) {
     return "entry";
   }
@@ -175,15 +424,13 @@ export function classifyLayer(
     segments.includes("engines") ||
     segments.includes("domain") ||
     segments.includes("workflows") ||
-    segments.includes("workflow") ||
     segments.includes("algorithms") ||
     segments.includes("agents") ||
-    segments.includes("hooks") ||
     segments.includes("analysis") ||
     segments.includes("debug") ||
     segments.includes("live") ||
     segments.includes("chat") ||
-    /(service|pipeline|engine|generator|analyzer|analysis|parser|ranker|builder|worker|processor|runner)\./.test(
+    /(service|pipeline|engine|generator|analyzer|analysis|parser|ranker|builder|worker|processor|runner|xai)\./.test(
       base,
     )
   ) {
@@ -202,7 +449,7 @@ export function classifyLayer(
     segments.includes("types") ||
     segments.includes("constants") ||
     segments.includes("validations") ||
-    /(util|utils|helper|helpers|common|shared|types|config|constants|format|validate)\./.test(
+    /(util|utils|helper|helpers|common|shared|types|config|constants|format|validate|env)\./.test(
       base,
     )
   ) {
@@ -222,6 +469,57 @@ export function classifyLayer(
   return "other";
 }
 
+/**
+ * Refined UML stereotype combining runtime, path role, and AST symbol hints.
+ */
+export function classifyStereotype(
+  filePath: string,
+  runtime: RuntimeIslandId,
+  layer: ArchLayerId,
+  symbols: string[] = [],
+): string {
+  const base = fileBaseName(filePath).toLowerCase();
+
+  if (/localstorage|sessionstorage|indexeddb/i.test(base)) {
+    return "client-store";
+  }
+  if (runtime === "frontend" && /(^|_)api\./.test(base)) {
+    return "client";
+  }
+  if (/schema|dto|types\./.test(base)) {
+    return "schema";
+  }
+  if (
+    /(^|_)(db|repo|repository)\./.test(base) ||
+    symbols.some((s) => /Store$|Repository$/.test(s))
+  ) {
+    return "repository";
+  }
+  if (layer === "client") return "client";
+  if (layer === "api") return "api";
+  if (layer === "data") return "data";
+  if (layer === "service") return "service";
+  if (layer === "entry") return runtime === "frontend" ? "ui" : "entry";
+  if (layer === "lib") return "util";
+  return "module";
+}
+
+export function buildRuntimeContext(files: string[]) {
+  const hasFrontendUI = detectHasFrontendUI(files);
+  const hasPythonBackend = files.some((f) => isPythonFile(f));
+  const frontendDirs = new Set<string>();
+
+  for (const f of files) {
+    const normalized = f.replace(/\\/g, "/").replace(/^\.\//, "");
+    const parts = normalized.split("/");
+    if (parts.length > 1 && isFrontendFileExtension(normalized)) {
+      frontendDirs.add(parts[0].toLowerCase());
+    }
+  }
+
+  return { hasFrontendUI, hasPythonBackend, frontendDirs };
+}
+
 export function fileBaseName(filePath: string): string {
   const normalized = filePath.replace(/\\/g, "/");
   return normalized.split("/").pop() ?? normalized;
@@ -231,6 +529,10 @@ export function shortDirName(filePath: string): string {
   const normalized = filePath.replace(/\\/g, "/");
   const idx = normalized.lastIndexOf("/");
   return idx > -1 ? normalized.slice(0, idx) : ".";
+}
+
+export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
+  return count === 1 ? `${count} ${singular}` : `${count} ${plural}`;
 }
 
 /**
@@ -252,6 +554,7 @@ export function sanitizeMermaidId(raw: string): string {
     "click",
     "linkStyle",
     "default",
+    "namespace",
   ]);
   if (reserved.has(id.toLowerCase())) id = `m_${id}`;
   return id;

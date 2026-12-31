@@ -1,15 +1,24 @@
 // lib/design/lld-builder.ts
-// Deterministic Low-Level Design (LLD) Mermaid classDiagram builder.
-// Uses dependencyGraph, symbolIndex, pageRankScores, and key_modules already
-// produced by the analysis pipeline — zero LLM calls required.
+// Multi-stage deterministic Low-Level Design (LLD) Mermaid classDiagram builder:
+//   1. Filter non-code / test / trivial package-marker files (__init__.py, version.py)
+//   2. Partition by runtime island & classify refined UML stereotypes
+//   3. Quota-based selection across runtimes & layers (prevents crowding)
+//   4. Sort public symbols before private `_` helpers with accurate +/- visibility
+//   5. Emit dashed `..>` UML dependency edges and an explicit truncation manifest
 
 import type { RepoData } from "@/lib/types/analyze";
 import {
-  ARCH_LAYERS,
+  RUNTIME_ISLANDS,
+  type ArchLayerId,
+  type RuntimeIslandId,
+  buildRuntimeContext,
   classifyLayer,
+  classifyStereotype,
   computeFanInMap,
+  detectRuntime,
   fileBaseName,
-  isTestOrDocFile,
+  isNonCodeOrTestFile,
+  isTrivialModuleFile,
   sanitizeMermaidId,
 } from "./layers";
 
@@ -17,11 +26,25 @@ export interface LLDModuleSummary {
   path: string;
   name: string;
   classId: string;
-  layer: string;
+  runtime: RuntimeIslandId;
+  runtimeLabel: string;
+  layer: ArchLayerId;
+  stereotype: string;
   symbols: string[];
+  publicSymbolCount: number;
+  privateSymbolCount: number;
   fanIn: number;
   fanOut: number;
   role?: string;
+}
+
+export interface LLDTruncationManifest {
+  shownCount: number;
+  totalCandidateCount: number;
+  omittedCount: number;
+  foldedTrivialCount: number;
+  excludedNonCodeCount: number;
+  omittedByLayer: Record<string, number>;
 }
 
 export interface LLDResult {
@@ -29,16 +52,29 @@ export interface LLDResult {
   modules: LLDModuleSummary[];
   edgeCount: number;
   symbolCount: number;
+  manifest: LLDTruncationManifest;
   isEmpty: boolean;
 }
 
 const DEFAULT_MAX_MODULES = 10;
 const MAX_SYMBOLS_PER_MODULE = 6;
 
-function parseSymbols(raw: string | undefined): string[] {
-  if (!raw) return [];
+interface ParsedSymbol {
+  name: string;
+  isPrivate: boolean;
+  isConstant: boolean;
+  isTypeOrClass: boolean;
+}
+
+function parseSymbols(raw: string | undefined): {
+  selected: ParsedSymbol[];
+  publicCount: number;
+  privateCount: number;
+} {
+  if (!raw) return { selected: [], publicCount: 0, privateCount: 0 };
+
   const seen = new Set<string>();
-  const out: string[] = [];
+  const all: ParsedSymbol[] = [];
 
   for (const part of raw.split(",")) {
     const cleaned = part
@@ -48,22 +84,36 @@ function parseSymbols(raw: string | undefined): string[] {
     if (!cleaned || cleaned.length < 2) continue;
     if (seen.has(cleaned)) continue;
     seen.add(cleaned);
-    out.push(cleaned);
-    if (out.length >= MAX_SYMBOLS_PER_MODULE) break;
+
+    const isPrivate = cleaned.startsWith("_");
+    const stripped = isPrivate ? cleaned.replace(/^_+/, "") : cleaned;
+    const isConstant = /^[A-Z0-9_]+$/.test(stripped) && stripped.length >= 2;
+    const isTypeOrClass = !isConstant && /^[A-Z]/.test(stripped);
+
+    all.push({ name: cleaned, isPrivate, isConstant, isTypeOrClass });
   }
-  return out;
+
+  // Sort public symbols before private `_` helpers; within each group keep
+  // classes/types first, then functions, then constants.
+  const rank = (s: ParsedSymbol) =>
+    (s.isPrivate ? 10 : 0) + (s.isTypeOrClass ? 0 : s.isConstant ? 2 : 1);
+
+  all.sort((a, b) => rank(a) - rank(b));
+
+  const selected = all.slice(0, MAX_SYMBOLS_PER_MODULE);
+  return {
+    selected,
+    publicCount: selected.filter((s) => !s.isPrivate).length,
+    privateCount: selected.filter((s) => s.isPrivate).length,
+  };
 }
 
-function formatMember(symbol: string): string {
-  // Constants in ALL_CAPS stay fields; PascalCase stays class/type;
-  // camelCase/snake_case functions display with ().
-  if (/^[A-Z0-9_]+$/.test(symbol)) {
-    return `+${symbol}`;
+function formatMember(sym: ParsedSymbol): string {
+  const vis = sym.isPrivate ? "-" : "+";
+  if (sym.isConstant || sym.isTypeOrClass) {
+    return `${vis}${sym.name}`;
   }
-  if (/^[A-Z]/.test(symbol)) {
-    return `+${symbol}`;
-  }
-  return `+${symbol}()`;
+  return `${vis}${sym.name}()`;
 }
 
 function makeUniqueClassId(filePath: string, used: Set<string>): string {
@@ -73,7 +123,6 @@ function makeUniqueClassId(filePath: string, used: Set<string>): string {
     used.add(id);
     return id;
   }
-  // Disambiguate colliding basenames using parent directory
   const parts = filePath.replace(/\\/g, "/").split("/");
   const parent = parts.length >= 2 ? parts[parts.length - 2] : "mod";
   id = sanitizeMermaidId(`${parent}_${base}`);
@@ -84,6 +133,58 @@ function makeUniqueClassId(filePath: string, used: Set<string>): string {
   }
   used.add(candidate);
   return candidate;
+}
+
+interface Candidate {
+  path: string;
+  runtime: RuntimeIslandId;
+  layer: ArchLayerId;
+  symbols: ParsedSymbol[];
+  publicCount: number;
+  privateCount: number;
+  inDeg: number;
+  outDeg: number;
+  score: number;
+}
+
+/**
+ * Select top modules using balanced quotas across runtime islands and layers
+ * so no single dense cluster crowds out sibling pipeline stages.
+ */
+function selectWithQuotas(candidates: Candidate[], maxModules: number): Candidate[] {
+  const sorted = [...candidates].sort((a, b) => b.score - a.score);
+  if (sorted.length <= maxModules) return sorted;
+
+  const picked = new Set<string>();
+  const result: Candidate[] = [];
+
+  // Pass 1: pick the highest-ranked module from each (runtime, layer) bucket
+  const buckets = new Map<string, Candidate[]>();
+  for (const c of sorted) {
+    const key = `${c.runtime}:${c.layer}`;
+    const list = buckets.get(key) ?? [];
+    list.push(c);
+    buckets.set(key, list);
+  }
+
+  for (const list of buckets.values()) {
+    if (result.length >= maxModules) break;
+    const top = list[0];
+    if (top && !picked.has(top.path)) {
+      picked.add(top.path);
+      result.push(top);
+    }
+  }
+
+  // Pass 2: fill remaining slots by global architectural score
+  for (const c of sorted) {
+    if (result.length >= maxModules) break;
+    if (picked.has(c.path)) continue;
+    picked.add(c.path);
+    result.push(c);
+  }
+
+  return result;
 }
 
 export function buildLLD(
@@ -107,7 +208,7 @@ export function buildLLD(
     }
   }
 
-  // Gather candidate source files from graph + symbolIndex
+  // Stage 1: Gather & filter source files
   const allFilesSet = new Set<string>([
     ...Object.keys(graph),
     ...Object.keys(symbolIndex),
@@ -116,75 +217,145 @@ export function buildLLD(
     for (const d of deps) allFilesSet.add(d);
   }
 
-  let candidates = Array.from(allFilesSet).filter((f) => !isTestOrDocFile(f));
-  if (candidates.length === 0) {
-    candidates = Array.from(allFilesSet);
+  let excludedNonCodeCount = 0;
+  let foldedTrivialCount = 0;
+  const candidatePaths: string[] = [];
+
+  for (const file of allFilesSet) {
+    if (isNonCodeOrTestFile(file)) {
+      excludedNonCodeCount++;
+      continue;
+    }
+    if (isTrivialModuleFile(file)) {
+      foldedTrivialCount++;
+      continue;
+    }
+    candidatePaths.push(file);
   }
 
-  if (candidates.length === 0) {
+  if (candidatePaths.length === 0) {
     return {
       mermaid: "classDiagram\n  class NoModulesFound",
       modules: [],
       edgeCount: 0,
       symbolCount: 0,
+      manifest: {
+        shownCount: 0,
+        totalCandidateCount: 0,
+        omittedCount: 0,
+        foldedTrivialCount,
+        excludedNonCodeCount,
+        omittedByLayer: {},
+      },
       isEmpty: true,
     };
   }
 
-  // Score modules so the LLD focuses on the most architecturally significant ones
-  const scored = candidates
-    .map((path) => {
-      const symbols = parseSymbols(symbolIndex[path]);
-      const inDeg = fanIn[path] ?? 0;
-      const outDeg = graph[path]?.length ?? 0;
-      const pr = pageRank[path] ?? 0;
-      const isKey = roleMap.has(path) ? 4 : 0;
-      const isEntry = entryPointSet.has(path) ? 2 : 0;
-      const score = pr * 100 + inDeg * 2 + symbols.length * 0.6 + isKey + isEntry;
-      return { path, symbols, inDeg, outDeg, score };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, maxModules);
+  // Stage 2: Runtime + layer + score calculation
+  const runtimeCtx = buildRuntimeContext(candidatePaths);
+  const candidates: Candidate[] = candidatePaths.map((path) => {
+    const runtime = detectRuntime(path, runtimeCtx);
+    const layer = classifyLayer(path, entryPointSet, runtime);
+    const parsed = parseSymbols(symbolIndex[path]);
+    const inDeg = fanIn[path] ?? 0;
+    const outDeg = graph[path]?.length ?? 0;
+    const pr = pageRank[path] ?? 0;
+    const isKey = roleMap.has(path) ? 4 : 0;
+    const isEntry = entryPointSet.has(path) ? 2 : 0;
+    const symbolBonus = parsed.publicCount * 0.9 + parsed.privateCount * 0.2;
+    const score = pr * 100 + inDeg * 2 + symbolBonus + isKey + isEntry;
+
+    return {
+      path,
+      runtime,
+      layer,
+      symbols: parsed.selected,
+      publicCount: parsed.publicCount,
+      privateCount: parsed.privateCount,
+      inDeg,
+      outDeg,
+      score,
+    };
+  });
+
+  // Stage 3: Quota-based selection + truncation manifest
+  const selectedCandidates = selectWithQuotas(candidates, maxModules);
+  const selectedSet = new Set(selectedCandidates.map((c) => c.path));
+
+  const omittedByLayer: Record<string, number> = {};
+  for (const c of candidates) {
+    if (selectedSet.has(c.path)) continue;
+    omittedByLayer[c.layer] = (omittedByLayer[c.layer] ?? 0) + 1;
+  }
 
   const usedIds = new Set<string>();
   const pathToId = new Map<string, string>();
+  const runtimeGroups = new Map<RuntimeIslandId, LLDModuleSummary[]>();
 
-  const modules: LLDModuleSummary[] = scored.map((item) => {
+  const modules: LLDModuleSummary[] = selectedCandidates.map((item) => {
     const classId = makeUniqueClassId(item.path, usedIds);
     pathToId.set(item.path, classId);
-    const layerId = classifyLayer(item.path, entryPointSet);
-    return {
+    const stereotype = classifyStereotype(
+      item.path,
+      item.runtime,
+      item.layer,
+      item.symbols.map((s) => s.name),
+    );
+    const summary: LLDModuleSummary = {
       path: item.path,
       name: fileBaseName(item.path),
       classId,
-      layer: ARCH_LAYERS[layerId].shortLabel,
-      symbols: item.symbols,
+      runtime: item.runtime,
+      runtimeLabel: RUNTIME_ISLANDS[item.runtime].label,
+      layer: item.layer,
+      stereotype,
+      symbols: item.symbols.map((s) => s.name),
+      publicSymbolCount: item.publicCount,
+      privateSymbolCount: item.privateCount,
       fanIn: item.inDeg,
       fanOut: item.outDeg,
       role: roleMap.get(item.path),
     };
+    const group = runtimeGroups.get(item.runtime) ?? [];
+    group.push(summary);
+    runtimeGroups.set(item.runtime, group);
+    return summary;
   });
 
+  // Stage 4: Emit Mermaid classDiagram grouped by runtime namespace
   const lines: string[] = ["classDiagram"];
   let totalSymbols = 0;
 
-  for (const mod of modules) {
-    lines.push(`  class ${mod.classId} {`);
-    lines.push(`    <<${mod.layer}>>`);
-    if (mod.symbols.length > 0) {
-      for (const sym of mod.symbols) {
-        lines.push(`    ${formatMember(sym)}`);
-        totalSymbols++;
-      }
-    } else {
-      // Fallback when symbolIndex isn't available (e.g. older cached analysis)
-      lines.push(`    +int imports = ${mod.fanOut}`);
-      lines.push(`    +int dependents = ${mod.fanIn}`);
+  const sortedRuntimes = Array.from(runtimeGroups.entries()).sort(
+    ([a], [b]) => RUNTIME_ISLANDS[a].order - RUNTIME_ISLANDS[b].order,
+  );
+
+  for (const [runtimeId, group] of sortedRuntimes) {
+    const useNamespace = sortedRuntimes.length > 1;
+    if (useNamespace) {
+      lines.push(`  namespace ${RUNTIME_ISLANDS[runtimeId].namespaceName} {`);
     }
-    lines.push(`  }`);
+    const indent = useNamespace ? "    " : "  ";
+
+    for (const mod of group) {
+      const candidate = selectedCandidates.find((c) => c.path === mod.path);
+      lines.push(`${indent}class ${mod.classId} {`);
+      lines.push(`${indent}  <<${mod.stereotype}>>`);
+      if (candidate && candidate.symbols.length > 0) {
+        for (const sym of candidate.symbols) {
+          lines.push(`${indent}  ${formatMember(sym)}`);
+          totalSymbols++;
+        }
+      }
+      lines.push(`${indent}}`);
+    }
+
+    if (useNamespace) {
+      lines.push(`  }`);
+    }
   }
 
-  // Add direct import relationships between selected modules
+  // Stage 5: Emit dashed UML dependency arrows (`..>`) for imports
   const seenEdges = new Set<string>();
   let edgeCount = 0;
 
@@ -196,7 +367,7 @@ export function buildLLD(
       const edgeKey = `${mod.classId}->${targetId}`;
       if (seenEdges.has(edgeKey)) continue;
       seenEdges.add(edgeKey);
-      lines.push(`  ${mod.classId} --> ${targetId} : imports`);
+      lines.push(`  ${mod.classId} ..> ${targetId} : imports`);
       edgeCount++;
     }
   }
@@ -206,6 +377,14 @@ export function buildLLD(
     modules,
     edgeCount,
     symbolCount: totalSymbols,
+    manifest: {
+      shownCount: modules.length,
+      totalCandidateCount: candidates.length,
+      omittedCount: Math.max(0, candidates.length - modules.length),
+      foldedTrivialCount,
+      excludedNonCodeCount,
+      omittedByLayer,
+    },
     isEmpty: false,
   };
 }

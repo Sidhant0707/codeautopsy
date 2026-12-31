@@ -1,22 +1,32 @@
 // lib/design/hld-builder.ts
-// Deterministic High-Level Design (HLD) Mermaid flowchart builder.
-// Groups files into architectural layers, collapses import edges across layers,
-// and attaches external services detected from tech_stack metadata.
+// Multi-stage deterministic High-Level Design (HLD) Mermaid flowchart builder:
+//   1. Filter non-code / test / eval fixtures and fold trivial markers (__init__.py, version.py)
+//   2. Partition files into explicit runtime islands (frontend, backend_python, backend_node, ...)
+//   3. Group into pure single-stack layers inside each runtime island
+//   4. Emit intra-runtime import edges + dashed client-server boundary edges + external services
 
 import type { RepoData } from "@/lib/types/analyze";
 import {
   ARCH_LAYERS,
+  RUNTIME_ISLANDS,
   type ArchLayerId,
+  type RuntimeIslandId,
+  buildRuntimeContext,
   classifyLayer,
   computeFanInMap,
   fileBaseName,
-  isTestOrDocFile,
+  isNonCodeOrTestFile,
+  isTrivialModuleFile,
+  pluralize,
   sanitizeMermaidId,
   sanitizeMermaidLabel,
 } from "./layers";
 
 export interface DesignLayerSummary {
   id: ArchLayerId;
+  runtime: RuntimeIslandId;
+  runtimeLabel: string;
+  key: string; // `${runtime}_${id}`
   label: string;
   fileCount: number;
   topFiles: string[];
@@ -24,16 +34,29 @@ export interface DesignLayerSummary {
 }
 
 export interface HLDLayerEdge {
-  from: ArchLayerId;
-  to: ArchLayerId;
+  from: string; // `${runtime}_${layer}`
+  to: string; // `${runtime}_${layer}`
   count: number;
+  crossRuntime: boolean;
+  label: string;
+}
+
+export interface HLDRuntimeSummary {
+  id: RuntimeIslandId;
+  label: string;
+  fileCount: number;
+  color: string;
+  layers: DesignLayerSummary[];
 }
 
 export interface HLDResult {
   mermaid: string;
+  runtimes: HLDRuntimeSummary[];
   layers: DesignLayerSummary[];
   layerEdges: HLDLayerEdge[];
   externalServices: string[];
+  foldedTrivialCount: number;
+  excludedNonCodeCount: number;
   totalFiles: number;
   totalEdges: number;
   isEmpty: boolean;
@@ -92,51 +115,72 @@ export function buildHLD(data: RepoData): HLDResult {
   const pageRank = data.pageRankScores ?? {};
   const fanIn = computeFanInMap(graph);
 
-  // Collect all unique source files referenced in the graph
+  // Stage 1: Collect nodes and apply deterministic filtering
   const allNodesSet = new Set<string>();
   for (const [src, deps] of Object.entries(graph)) {
     allNodesSet.add(src);
     for (const dep of deps) allNodesSet.add(dep);
   }
-
-  let candidateFiles = Array.from(allNodesSet).filter((f) => !isTestOrDocFile(f));
-  if (candidateFiles.length === 0) {
-    candidateFiles = Array.from(allNodesSet);
+  if (allNodesSet.size === 0) {
+    for (const m of data.fileMetrics ?? []) allNodesSet.add(m.path);
   }
 
-  // Fallback to fileMetrics when dependency graph is empty
-  if (candidateFiles.length === 0 && (data.fileMetrics?.length ?? 0) > 0) {
-    const metricFiles = data.fileMetrics
-      .map((m) => m.path)
-      .filter((f) => !isTestOrDocFile(f));
-    candidateFiles =
-      metricFiles.length > 0
-        ? metricFiles
-        : data.fileMetrics.map((m) => m.path);
+  let excludedNonCodeCount = 0;
+  let foldedTrivialCount = 0;
+  const candidateFiles: string[] = [];
+
+  for (const file of allNodesSet) {
+    if (isNonCodeOrTestFile(file)) {
+      excludedNonCodeCount++;
+      continue;
+    }
+    if (isTrivialModuleFile(file)) {
+      foldedTrivialCount++;
+      continue;
+    }
+    candidateFiles.push(file);
   }
 
   if (candidateFiles.length === 0) {
     return {
       mermaid: 'flowchart LR\n  empty["No architecture data available"]',
+      runtimes: [],
       layers: [],
       layerEdges: [],
       externalServices: [],
+      foldedTrivialCount,
+      excludedNonCodeCount,
       totalFiles: 0,
       totalEdges: 0,
       isEmpty: true,
     };
   }
 
-  // Group files into layers
-  const fileLayer = new Map<string, ArchLayerId>();
-  const layerFiles = new Map<ArchLayerId, string[]>();
+  // Stage 2: Partition into explicit runtime islands (no cross-stack buckets)
+  const runtimeCtx = buildRuntimeContext(candidateFiles);
+  const fileRuntime = new Map<string, RuntimeIslandId>();
+  const fileLayerKey = new Map<string, string>();
+  const runtimeLayerFiles = new Map<
+    RuntimeIslandId,
+    Map<ArchLayerId, string[]>
+  >();
 
   for (const file of candidateFiles) {
-    const layer = classifyLayer(file, entryPointSet);
-    fileLayer.set(file, layer);
-    const list = layerFiles.get(layer) ?? [];
+    const runtime = detectFileRuntime(file, runtimeCtx);
+    const layer = classifyLayer(file, entryPointSet, runtime);
+    const key = `${runtime}_${layer}`;
+
+    fileRuntime.set(file, runtime);
+    fileLayerKey.set(file, key);
+
+    let layerMap = runtimeLayerFiles.get(runtime);
+    if (!layerMap) {
+      layerMap = new Map();
+      runtimeLayerFiles.set(runtime, layerMap);
+    }
+    const list = layerMap.get(layer) ?? [];
     list.push(file);
-    layerFiles.set(layer, list);
+    layerMap.set(layer, list);
   }
 
   // Rank files inside each layer by PageRank, then fanIn, then entry point status
@@ -145,93 +189,165 @@ export function buildHLD(data: RepoData): HLDResult {
     (fanIn[f] ?? 0) * 2 +
     (entryPointSet.has(f) ? 3 : 0);
 
-  const layers: DesignLayerSummary[] = Array.from(layerFiles.entries())
-    .sort(([a], [b]) => ARCH_LAYERS[a].order - ARCH_LAYERS[b].order)
-    .map(([id, files]) => {
-      const sorted = [...files].sort((a, b) => rankScore(b) - rankScore(a));
-      return {
-        id,
-        label: ARCH_LAYERS[id].label,
-        fileCount: files.length,
-        topFiles: sorted.slice(0, MAX_FILES_PER_LAYER),
-        color: ARCH_LAYERS[id].color,
-      };
-    });
+  const runtimes: HLDRuntimeSummary[] = [];
+  const layers: DesignLayerSummary[] = [];
 
-  // Aggregate cross-layer edges
-  const edgeCounts = new Map<string, number>();
+  for (const [runtimeId, layerMap] of Array.from(
+    runtimeLayerFiles.entries(),
+  ).sort(([a], [b]) => RUNTIME_ISLANDS[a].order - RUNTIME_ISLANDS[b].order)) {
+    const rMeta = RUNTIME_ISLANDS[runtimeId];
+    const rLayers: DesignLayerSummary[] = Array.from(layerMap.entries())
+      .sort(([a], [b]) => ARCH_LAYERS[a].order - ARCH_LAYERS[b].order)
+      .map(([layerId, files]) => {
+        const sorted = [...files].sort((a, b) => rankScore(b) - rankScore(a));
+        const summary: DesignLayerSummary = {
+          id: layerId,
+          runtime: runtimeId,
+          runtimeLabel: rMeta.label,
+          key: `${runtimeId}_${layerId}`,
+          label: ARCH_LAYERS[layerId].label,
+          fileCount: files.length,
+          topFiles: sorted.slice(0, MAX_FILES_PER_LAYER),
+          color: ARCH_LAYERS[layerId].color,
+        };
+        layers.push(summary);
+        return summary;
+      });
+
+    runtimes.push({
+      id: runtimeId,
+      label: rMeta.label,
+      fileCount: rLayers.reduce((sum, l) => sum + l.fileCount, 0),
+      color: rMeta.color,
+      layers: rLayers,
+    });
+  }
+
+  // Stage 3: Aggregate directed edges between layer keys
+  const edgeCounts = new Map<string, { count: number; crossRuntime: boolean }>();
   let totalEdges = 0;
 
   for (const [src, deps] of Object.entries(graph)) {
-    const fromLayer = fileLayer.get(src);
-    if (!fromLayer) continue;
+    const fromKey = fileLayerKey.get(src);
+    const fromRuntime = fileRuntime.get(src);
+    if (!fromKey || !fromRuntime) continue;
+
     for (const dep of deps) {
-      const toLayer = fileLayer.get(dep);
-      if (!toLayer) continue;
+      const toKey = fileLayerKey.get(dep);
+      const toRuntime = fileRuntime.get(dep);
+      if (!toKey || !toRuntime) continue;
       totalEdges++;
-      if (fromLayer === toLayer) continue;
-      const key = `${fromLayer}->${toLayer}`;
-      edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1);
+      if (fromKey === toKey) continue;
+
+      const edgeKey = `${fromKey}->${toKey}`;
+      const existing = edgeCounts.get(edgeKey);
+      const crossRuntime = fromRuntime !== toRuntime;
+      if (existing) {
+        existing.count++;
+      } else {
+        edgeCounts.set(edgeKey, { count: 1, crossRuntime });
+      }
     }
   }
 
   const layerEdges: HLDLayerEdge[] = Array.from(edgeCounts.entries())
-    .map(([key, count]) => {
-      const [from, to] = key.split("->") as [ArchLayerId, ArchLayerId];
-      return { from, to, count };
+    .map(([edgeKey, meta]) => {
+      const [from, to] = edgeKey.split("->");
+      return {
+        from,
+        to,
+        count: meta.count,
+        crossRuntime: meta.crossRuntime,
+        label: meta.crossRuntime
+          ? `HTTP / ${pluralize(meta.count, "ref")}`
+          : pluralize(meta.count, "import"),
+      };
     })
     .sort((a, b) => b.count - a.count);
 
+  // Add an explicit client-server boundary edge if frontend & backend both exist
+  // and no direct static import edge crosses them yet.
+  const hasFrontend = runtimes.find((r) => r.id === "frontend");
+  const backendRuntime =
+    runtimes.find((r) => r.id === "backend_python") ??
+    runtimes.find((r) => r.id === "backend_node");
+
+  if (hasFrontend && backendRuntime) {
+    const hasCrossEdge = layerEdges.some(
+      (e) =>
+        e.from.startsWith("frontend_") &&
+        e.to.startsWith(`${backendRuntime.id}_`),
+    );
+    if (!hasCrossEdge) {
+      const fromLayer =
+        hasFrontend.layers.find((l) => l.id === "client") ??
+        hasFrontend.layers[0];
+      const toLayer =
+        backendRuntime.layers.find((l) => l.id === "api") ??
+        backendRuntime.layers.find((l) => l.id === "entry") ??
+        backendRuntime.layers[0];
+
+      if (fromLayer && toLayer) {
+        layerEdges.push({
+          from: fromLayer.key,
+          to: toLayer.key,
+          count: 0,
+          crossRuntime: true,
+          label: "HTTP / API boundary",
+        });
+      }
+    }
+  }
+
   const externalServices = detectExternalServices(data);
 
-  // Build Mermaid flowchart LR
+  // Stage 4: Emit clean nested Mermaid flowchart LR
   const lines: string[] = ["flowchart LR"];
 
-  // Declare layer subgraphs with hub node + top representative files
-  for (const layer of layers) {
-    const subId = `sg_${layer.id}`;
-    const hubId = `layer_${layer.id}`;
-    const title = sanitizeMermaidLabel(
-      `${layer.label} (${layer.fileCount})`,
-      44,
+  for (const rt of runtimes) {
+    const rtTitle = sanitizeMermaidLabel(
+      `${rt.label} (${pluralize(rt.fileCount, "file")})`,
+      48,
     );
+    lines.push(`  subgraph rt_${rt.id}["${rtTitle}"]`);
+    lines.push(`    direction LR`);
 
-    lines.push(`  subgraph ${subId}["${title}"]`);
-    lines.push(`    direction TB`);
-
-    const repLabels = layer.topFiles.map((f) =>
-      sanitizeMermaidLabel(fileBaseName(f), 26),
-    );
-    const hubLabel =
-      repLabels.length > 0
-        ? `${sanitizeMermaidLabel(ARCH_LAYERS[layer.id].shortLabel.toUpperCase(), 16)} · ${layer.fileCount} files`
-        : sanitizeMermaidLabel(layer.label, 30);
-
-    lines.push(`    ${hubId}["${hubLabel}"]`);
-
-    layer.topFiles.forEach((file, idx) => {
-      const fId = `f_${layer.id}_${idx}`;
-      const fLabel = sanitizeMermaidLabel(fileBaseName(file), 28);
-      lines.push(`    ${fId}(["${fLabel}"])`);
-      lines.push(`    ${hubId} --- ${fId}`);
-    });
+    for (const layer of rt.layers) {
+      const nodeId = `L_${layer.key}`;
+      const repFiles = layer.topFiles
+        .map((f) => sanitizeMermaidLabel(fileBaseName(f), 22))
+        .join(", ");
+      const label = sanitizeMermaidLabel(
+        `${layer.label} · ${pluralize(layer.fileCount, "file")}${repFiles ? `\\n${repFiles}` : ""}`,
+        96,
+      ).replace(/\\n/g, "<br/>");
+      lines.push(`    ${nodeId}["${label}"]`);
+    }
 
     lines.push(`  end`);
   }
 
-  // Add cross-layer edges
+  // Emit intra-runtime import edges (solid) and cross-runtime boundary edges (dashed)
   for (const edge of layerEdges) {
-    const label = edge.count === 1 ? "1 import" : `${edge.count} imports`;
-    lines.push(`  layer_${edge.from} -->|"${label}"| layer_${edge.to}`);
+    const fromId = `L_${edge.from}`;
+    const toId = `L_${edge.to}`;
+    const safeLabel = sanitizeMermaidLabel(edge.label, 28);
+    if (edge.crossRuntime) {
+      lines.push(`  ${fromId} -.->|"${safeLabel}"| ${toId}`);
+    } else {
+      lines.push(`  ${fromId} -->|"${safeLabel}"| ${toId}`);
+    }
   }
 
-  // Attach detected external services to backend/data/service layer
+  // Attach detected external services to the backend runtime (never frontend)
   if (externalServices.length > 0) {
     const anchorLayer =
-      layers.find((l) => l.id === "data")?.id ??
-      layers.find((l) => l.id === "service")?.id ??
-      layers.find((l) => l.id === "api")?.id ??
-      layers[layers.length - 1]?.id;
+      backendRuntime?.layers.find((l) => l.id === "data") ??
+      backendRuntime?.layers.find((l) => l.id === "service") ??
+      backendRuntime?.layers.find((l) => l.id === "api") ??
+      layers.find((l) => l.id === "data") ??
+      layers.find((l) => l.id === "service") ??
+      layers[layers.length - 1];
 
     lines.push(`  subgraph sg_external["External Services"]`);
     lines.push(`    direction TB`);
@@ -244,27 +360,38 @@ export function buildHLD(data: RepoData): HLDResult {
     if (anchorLayer) {
       externalServices.forEach((svc, idx) => {
         const sId = `ext_${idx}_${sanitizeMermaidId(svc).slice(0, 12)}`;
-        lines.push(`  layer_${anchorLayer} -.-> ${sId}`);
+        lines.push(`  L_${anchorLayer.key} -.-> ${sId}`);
       });
     }
   }
 
-  // Subtle dark-mode class styling matching CodeAutopsy palette
+  // Dark-mode styling matching CodeAutopsy theme
   lines.push(
-    `  classDef hub fill:#141414,stroke:#334155,stroke-width:1.5px,color:#f8fafc`,
+    `  classDef layerFe fill:#0c192c,stroke:#38bdf8,stroke-width:1.2px,color:#e0f2fe`,
   );
   lines.push(
-    `  classDef fileNode fill:#0d0d0d,stroke:#1e293b,stroke-width:1px,color:#cbd5e1`,
+    `  classDef layerPy fill:#091f1a,stroke:#34d399,stroke-width:1.2px,color:#d1fae5`,
+  );
+  lines.push(
+    `  classDef layerNode fill:#19122b,stroke:#a78bfa,stroke-width:1.2px,color:#ede9fe`,
+  );
+  lines.push(
+    `  classDef layerOther fill:#18181b,stroke:#64748b,stroke-width:1.2px,color:#e2e8f0`,
   );
   lines.push(
     `  classDef extNode fill:#111827,stroke:#0ea5e9,stroke-width:1px,color:#bae6fd`,
   );
 
   for (const layer of layers) {
-    lines.push(`  class layer_${layer.id} hub`);
-    layer.topFiles.forEach((_, idx) => {
-      lines.push(`  class f_${layer.id}_${idx} fileNode`);
-    });
+    const cls =
+      layer.runtime === "frontend"
+        ? "layerFe"
+        : layer.runtime === "backend_python"
+          ? "layerPy"
+          : layer.runtime === "backend_node"
+            ? "layerNode"
+            : "layerOther";
+    lines.push(`  class L_${layer.key} ${cls}`);
   }
   externalServices.forEach((svc, idx) => {
     const sId = `ext_${idx}_${sanitizeMermaidId(svc).slice(0, 12)}`;
@@ -273,11 +400,17 @@ export function buildHLD(data: RepoData): HLDResult {
 
   return {
     mermaid: lines.join("\n"),
+    runtimes,
     layers,
     layerEdges,
     externalServices,
+    foldedTrivialCount,
+    excludedNonCodeCount,
     totalFiles: candidateFiles.length,
     totalEdges,
     isEmpty: false,
   };
 }
+
+// Re-export runtime helper lookup cleanly
+import { detectRuntime as detectFileRuntime } from "./layers";
