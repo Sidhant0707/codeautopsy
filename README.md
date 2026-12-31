@@ -81,19 +81,21 @@ To analyze code that isn't on GitHub, drop a **`.zip`** onto the upload area ins
 
 ### 3. Blueprint Map
 
-**What it does:** an interactive picture of the codebase, in three views:
+**What it does:** an interactive picture of the codebase, in four views:
 
-| View                 | Shows                             | Good for                    |
-| -------------------- | --------------------------------- | --------------------------- |
-| **Dependency Flow**  | files as nodes, imports as arrows | seeing what depends on what |
-| **Folder Structure** | the directory tree                | finding your way around     |
-| **Codebase Weight**  | a treemap sized by file size      | spotting huge files         |
+| View                 | Shows                                                                | Good for                                   |
+| -------------------- | -------------------------------------------------------------------- | ------------------------------------------ |
+| **System Design**    | deterministic LLD (`classDiagram`) and HLD (`flowchart LR`) diagrams | understanding layers, modules, and symbols |
+| **Dependency Flow**  | files as nodes, imports as arrows _(default)_                        | seeing what depends on what                |
+| **Folder Structure** | the directory tree                                                   | finding your way around                    |
+| **Codebase Weight**  | a treemap sized by file size                                         | spotting huge files                        |
 
 **How to use it:**
 
-1. Open the **Blueprint Map** tab and pick a view at the top.
-2. Scroll to zoom and drag to pan.
-3. In the risk and insight panels, click an item to highlight it on the graph.
+1. Open the **Blueprint Map** tab and pick a view at the top (**Dependency Flow** opens by default).
+2. In **System Design**, inspect the **Low-Level Design (LLD)** card (core modules grouped by runtime, public-first symbols with `+`/`-` visibility, dashed dependency arrows, and a truncation manifest) and the **High-Level Design (HLD)** card (runtime islands, pure single-stack layers, and statically verified cross-layer import edges — generated instantly with zero AI calls). Use **Mermaid** / **Copy** to view or export the raw diagram source.
+3. In **Dependency Flow**, scroll to zoom and drag to pan.
+4. In the risk and insight panels, click an item to highlight it on the graph.
 
 ### 4. Risk Radar
 
