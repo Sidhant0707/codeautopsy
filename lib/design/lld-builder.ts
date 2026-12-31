@@ -19,6 +19,7 @@ import {
   fileBaseName,
   isNonCodeOrTestFile,
   isTrivialModuleFile,
+  normalizeRepoPath,
   sanitizeMermaidId,
 } from "./layers";
 
@@ -167,16 +168,32 @@ function selectWithQuotas(candidates: Candidate[], maxModules: number): Candidat
     buckets.set(key, list);
   }
 
+  const bucketCounts = new Map<string, number>();
+
   for (const list of buckets.values()) {
     if (result.length >= maxModules) break;
     const top = list[0];
     if (top && !picked.has(top.path)) {
       picked.add(top.path);
       result.push(top);
+      const key = `${top.runtime}:${top.layer}`;
+      bucketCounts.set(key, (bucketCounts.get(key) ?? 0) + 1);
     }
   }
 
-  // Pass 2: fill remaining slots by global architectural score
+  // Pass 2: soft cap of 3 modules per (runtime, layer) bucket for role diversity
+  const MAX_PER_BUCKET = 3;
+  for (const c of sorted) {
+    if (result.length >= maxModules) break;
+    if (picked.has(c.path)) continue;
+    const key = `${c.runtime}:${c.layer}`;
+    if ((bucketCounts.get(key) ?? 0) >= MAX_PER_BUCKET) continue;
+    picked.add(c.path);
+    result.push(c);
+    bucketCounts.set(key, (bucketCounts.get(key) ?? 0) + 1);
+  }
+
+  // Pass 3: fill any remaining slots by global architectural score
   for (const c of sorted) {
     if (result.length >= maxModules) break;
     if (picked.has(c.path)) continue;
@@ -192,19 +209,31 @@ export function buildLLD(
   options: { maxModules?: number } = {},
 ): LLDResult {
   const maxModules = options.maxModules ?? DEFAULT_MAX_MODULES;
-  const graph = data.dependencyGraph ?? {};
-  const symbolIndex = data.symbolIndex ?? {};
-  const pageRank = data.pageRankScores ?? {};
+  const graph: Record<string, string[]> = {};
+  for (const [rawSrc, rawDeps] of Object.entries(data.dependencyGraph ?? {})) {
+    const src = normalizeRepoPath(rawSrc);
+    const deps = rawDeps.map(normalizeRepoPath);
+    graph[src] = graph[src] ? Array.from(new Set([...graph[src], ...deps])) : deps;
+  }
+  const symbolIndex: Record<string, string> = {};
+  for (const [k, v] of Object.entries(data.symbolIndex ?? {})) {
+    symbolIndex[normalizeRepoPath(k)] = v;
+  }
+  const pageRank: Record<string, number> = {};
+  for (const [k, v] of Object.entries(data.pageRankScores ?? {})) {
+    pageRank[normalizeRepoPath(k)] = v;
+  }
   const fanIn = computeFanInMap(graph);
-  const entryPointSet = new Set([
-    ...(data.entryPoints ?? []),
-    ...(data.allEntryPoints ?? []),
-  ]);
+  const entryPointSet = new Set(
+    [...(data.entryPoints ?? []), ...(data.allEntryPoints ?? [])]
+      .map(normalizeRepoPath)
+      .filter((f) => !isNonCodeOrTestFile(f) && !isTrivialModuleFile(f)),
+  );
 
   const roleMap = new Map<string, string>();
   for (const mod of data.analysis?.key_modules ?? []) {
     if (mod?.file && mod?.role) {
-      roleMap.set(mod.file, mod.role);
+      roleMap.set(normalizeRepoPath(mod.file), mod.role);
     }
   }
 
@@ -367,7 +396,7 @@ export function buildLLD(
       const edgeKey = `${mod.classId}->${targetId}`;
       if (seenEdges.has(edgeKey)) continue;
       seenEdges.add(edgeKey);
-      lines.push(`  ${mod.classId} ..> ${targetId} : imports`);
+      lines.push(`  ${mod.classId} ..> ${targetId}`);
       edgeCount++;
     }
   }

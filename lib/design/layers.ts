@@ -134,8 +134,31 @@ export const ARCH_LAYERS: Record<ArchLayerId, ArchLayerMeta> = {
   },
 };
 
+export function normalizeRepoPath(filePath: string): string {
+  return filePath.replace(/\\/g, "/").replace(/^\.\/+/, "").replace(/\/+/g, "/");
+}
+
+/**
+ * Format representative file labels: use bare basename when unique within
+ * the cluster, otherwise prepend the parent directory (`parent/name`).
+ */
+export function formatClusterFileLabels(files: string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const f of files) {
+    const base = fileBaseName(f);
+    counts.set(base, (counts.get(base) ?? 0) + 1);
+  }
+  return files.map((f) => {
+    const normalized = normalizeRepoPath(f);
+    const base = fileBaseName(normalized);
+    if ((counts.get(base) ?? 0) <= 1) return base;
+    const parts = normalized.split("/");
+    return parts.length >= 2 ? `${parts[parts.length - 2]}/${base}` : normalized;
+  });
+}
+
 export function isNonCodeOrTestFile(filePath: string): boolean {
-  const lower = filePath.replace(/\\/g, "/").toLowerCase();
+  const lower = normalizeRepoPath(filePath).toLowerCase();
   const segments = lower.split("/");
   const base = segments[segments.length - 1] ?? lower;
 
@@ -145,9 +168,15 @@ export function isNonCodeOrTestFile(filePath: string): boolean {
     segments.includes("test") ||
     segments.includes("eval") ||
     segments.includes("evals") ||
+    segments.includes("evaluation") ||
     segments.includes("benchmarks") ||
     segments.includes("benchmark") ||
+    segments.includes("experiments") ||
+    segments.includes("experiment") ||
+    segments.includes("examples") ||
+    segments.includes("example") ||
     segments.includes("fixtures") ||
+    segments.includes("scripts") ||
     segments.includes("node_modules") ||
     segments.includes(".next")
   ) {
@@ -160,7 +189,8 @@ export function isNonCodeOrTestFile(filePath: string): boolean {
     base.endsWith("_test.py") ||
     base.endsWith("_test.go") ||
     base.endsWith("_spec.rb") ||
-    /^(verify_|run_.*eval|bench)/.test(base)
+    /^(verify_|bench|run_.*(eval|exp|experiment|bench))/.test(base) ||
+    /^run_v\d+_/.test(base)
   ) {
     return true;
   }
@@ -365,6 +395,16 @@ export function classifyLayer(
     return "client";
   }
 
+  // Explicit service/core directories take precedence over filename heuristics
+  // (so e.g. `services/feedback.py` is classified as `service`, not `api`).
+  const inServiceDir =
+    segments.includes("services") ||
+    segments.includes("service") ||
+    segments.includes("core") ||
+    segments.includes("pipeline") ||
+    segments.includes("pipelines") ||
+    segments.includes("domain");
+
   // API / transport layer (server routes & handlers)
   if (
     segments.includes("api") ||
@@ -374,11 +414,12 @@ export function classifyLayer(
     segments.includes("endpoints") ||
     segments.includes("handlers") ||
     segments.includes("webhooks") ||
-    /(^|_|-)(route|router|controller|handler|webhook|middleware)\./.test(base) ||
-    base === "route.ts" ||
-    base === "route.js" ||
-    (runtime === "backend_python" &&
-      /(^|_|-)(api|explain|feedback|health)\./.test(base))
+    (!inServiceDir &&
+      (/(^|_|-)(route|router|controller|handler|webhook|middleware)\./.test(base) ||
+        base === "route.ts" ||
+        base === "route.js" ||
+        (runtime === "backend_python" &&
+          /(^|_|-)(api|explain|feedback|health)\./.test(base))))
   ) {
     return "api";
   }

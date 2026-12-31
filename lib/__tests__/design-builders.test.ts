@@ -72,11 +72,14 @@ function makeFullstackFastApiReactRepo(): RepoData {
       "backend/app/version.py": [],
       "backend/app/main.py": ["backend/app/api/explain.py"],
       "backend/app/api/explain.py": ["backend/app/services/xai.py", "backend/app/schemas.py"],
+      "backend/app/api/feedback.py": ["backend/app/services/feedback.py"],
+      "backend/app/services/feedback.py": ["backend/app/schemas.py"],
       "backend/app/services/goal_parser.py": ["backend/app/services/embedding_service.py", "backend/app/services/db.py"],
       "backend/app/services/xai.py": ["backend/app/services/db.py", "backend/app/version.py"],
       "backend/app/services/embedding_service.py": [],
       "backend/app/services/db.py": ["backend/app/schemas.py"],
       "backend/app/schemas.py": ["backend/app/version.py"],
+      "backend/app/run_v2_experiments.py": ["backend/app/services/goal_parser.py"],
       "backend/tests/test_api.py": ["backend/app/main.py"],
       "backend/data/seed_skills.json": [],
     },
@@ -180,14 +183,22 @@ describe("buildHLD multi-stack regression", () => {
     expect(validation.valid).toBe(true);
     expect(hld.runtimes.map((r) => r.id)).toEqual(["frontend", "backend_python"]);
     expect(hld.foldedTrivialCount).toBe(2); // __init__.py + version.py
-    expect(hld.excludedNonCodeCount).toBe(2); // test_api.py + seed_skills.json
+    expect(hld.excludedNonCodeCount).toBe(3); // run_v2_experiments.py + test_api.py + seed_skills.json
     expect(hld.mermaid).toContain("subgraph rt_frontend");
     expect(hld.mermaid).toContain("subgraph rt_backend_python");
     expect(hld.mermaid).toContain("HTTP / API boundary");
     expect(hld.mermaid).not.toContain("__init__.py");
     expect(hld.mermaid).not.toContain("version.py");
+    expect(hld.mermaid).not.toContain("run_v2_experiments.py");
     expect(hld.mermaid).not.toContain("1 files");
     expect(hld.externalServices).toEqual(["Groq LLM"]);
+
+    // services/feedback.py must land in service, api/feedback.py in api
+    const pyService = hld.layers.find((l) => l.key === "backend_python_service");
+    const pyApi = hld.layers.find((l) => l.key === "backend_python_api");
+    expect(pyService).toBeDefined();
+    expect(pyApi).toBeDefined();
+    expect(pyApi!.topFileLabels.filter((x) => x === "feedback.py").length).toBeLessThanOrEqual(1);
   });
 
   it("handles a pure Next.js app and attaches external services", () => {
@@ -219,6 +230,7 @@ describe("buildLLD multi-stack regression", () => {
     expect(lld.mermaid).toContain("+parse_goal()");
     expect(lld.mermaid).toContain("-_validate_llm()");
     expect(lld.mermaid).toContain("..>");
+    expect(lld.mermaid).not.toContain(": imports");
     expect(lld.mermaid).not.toContain("version");
     expect(lld.mermaid).not.toContain("__init__");
     expect(lld.manifest.foldedTrivialCount).toBe(2);

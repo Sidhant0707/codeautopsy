@@ -241,8 +241,11 @@ export default function SystemDesignVisualizer({
 
               {/* Explicit truncation & filtering manifest */}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-slate-500 pt-1 border-t border-white/5">
+                <span className="inline-flex items-center gap-1.5 text-slate-400">
+                  <span className="text-violet-400">┄┄&gt;</span> imports
+                </span>
                 <span>
-                  Showing <span className="text-slate-300">{lld.manifest.shownCount}</span> of{" "}
+                  · Showing <span className="text-slate-300">{lld.manifest.shownCount}</span> of{" "}
                   <span className="text-slate-300">{lld.manifest.totalCandidateCount}</span> source modules
                 </span>
                 {lld.manifest.omittedCount > 0 && (
@@ -305,9 +308,7 @@ export default function SystemDesignVisualizer({
                               {layer.label}
                             </span>
                             <p className="text-[9px] font-mono text-slate-500 truncate mt-0.5">
-                              {layer.topFiles
-                                .map((f) => f.split("/").pop())
-                                .join(" · ")}
+                              {layer.topFileLabels.join(" · ")}
                             </p>
                           </div>
                           <span className="text-[10px] font-mono font-bold text-slate-400 tabular-nums flex-shrink-0">

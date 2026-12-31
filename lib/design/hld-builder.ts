@@ -14,9 +14,11 @@ import {
   buildRuntimeContext,
   classifyLayer,
   computeFanInMap,
-  fileBaseName,
+  detectRuntime as detectFileRuntime,
+  formatClusterFileLabels,
   isNonCodeOrTestFile,
   isTrivialModuleFile,
+  normalizeRepoPath,
   pluralize,
   sanitizeMermaidId,
   sanitizeMermaidLabel,
@@ -30,6 +32,7 @@ export interface DesignLayerSummary {
   label: string;
   fileCount: number;
   topFiles: string[];
+  topFileLabels: string[];
   color: string;
 }
 
@@ -107,22 +110,31 @@ function detectExternalServices(data: RepoData): string[] {
 }
 
 export function buildHLD(data: RepoData): HLDResult {
-  const graph = data.dependencyGraph ?? {};
-  const entryPointSet = new Set([
-    ...(data.entryPoints ?? []),
-    ...(data.allEntryPoints ?? []),
-  ]);
-  const pageRank = data.pageRankScores ?? {};
+  const graph: Record<string, string[]> = {};
+  for (const [rawSrc, rawDeps] of Object.entries(data.dependencyGraph ?? {})) {
+    const src = normalizeRepoPath(rawSrc);
+    const deps = rawDeps.map(normalizeRepoPath);
+    graph[src] = graph[src] ? Array.from(new Set([...graph[src], ...deps])) : deps;
+  }
+  const entryPointSet = new Set(
+    [...(data.entryPoints ?? []), ...(data.allEntryPoints ?? [])]
+      .map(normalizeRepoPath)
+      .filter((f) => !isNonCodeOrTestFile(f) && !isTrivialModuleFile(f)),
+  );
+  const pageRank: Record<string, number> = {};
+  for (const [k, v] of Object.entries(data.pageRankScores ?? {})) {
+    pageRank[normalizeRepoPath(k)] = v;
+  }
   const fanIn = computeFanInMap(graph);
 
-  // Stage 1: Collect nodes and apply deterministic filtering
+  // Stage 1: Collect canonical nodes and apply deterministic filtering
   const allNodesSet = new Set<string>();
   for (const [src, deps] of Object.entries(graph)) {
     allNodesSet.add(src);
     for (const dep of deps) allNodesSet.add(dep);
   }
   if (allNodesSet.size === 0) {
-    for (const m of data.fileMetrics ?? []) allNodesSet.add(m.path);
+    for (const m of data.fileMetrics ?? []) allNodesSet.add(normalizeRepoPath(m.path));
   }
 
   let excludedNonCodeCount = 0;
@@ -199,15 +211,19 @@ export function buildHLD(data: RepoData): HLDResult {
     const rLayers: DesignLayerSummary[] = Array.from(layerMap.entries())
       .sort(([a], [b]) => ARCH_LAYERS[a].order - ARCH_LAYERS[b].order)
       .map(([layerId, files]) => {
-        const sorted = [...files].sort((a, b) => rankScore(b) - rankScore(a));
+        const uniqueFiles = Array.from(new Set(files));
+        const sorted = [...uniqueFiles].sort((a, b) => rankScore(b) - rankScore(a));
+        const topFiles = sorted.slice(0, MAX_FILES_PER_LAYER);
+        const topFileLabels = formatClusterFileLabels(topFiles);
         const summary: DesignLayerSummary = {
           id: layerId,
           runtime: runtimeId,
           runtimeLabel: rMeta.label,
           key: `${runtimeId}_${layerId}`,
           label: ARCH_LAYERS[layerId].label,
-          fileCount: files.length,
-          topFiles: sorted.slice(0, MAX_FILES_PER_LAYER),
+          fileCount: uniqueFiles.length,
+          topFiles,
+          topFileLabels,
           color: ARCH_LAYERS[layerId].color,
         };
         layers.push(summary);
@@ -314,12 +330,12 @@ export function buildHLD(data: RepoData): HLDResult {
 
     for (const layer of rt.layers) {
       const nodeId = `L_${layer.key}`;
-      const repFiles = layer.topFiles
-        .map((f) => sanitizeMermaidLabel(fileBaseName(f), 22))
+      const repFiles = layer.topFileLabels
+        .map((lbl) => sanitizeMermaidLabel(lbl, 28))
         .join(", ");
       const label = sanitizeMermaidLabel(
         `${layer.label} · ${pluralize(layer.fileCount, "file")}${repFiles ? `\\n${repFiles}` : ""}`,
-        96,
+        110,
       ).replace(/\\n/g, "<br/>");
       lines.push(`    ${nodeId}["${label}"]`);
     }
@@ -411,6 +427,3 @@ export function buildHLD(data: RepoData): HLDResult {
     isEmpty: false,
   };
 }
-
-// Re-export runtime helper lookup cleanly
-import { detectRuntime as detectFileRuntime } from "./layers";

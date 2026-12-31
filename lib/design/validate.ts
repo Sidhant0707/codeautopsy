@@ -16,6 +16,7 @@ export function validateHLD(hld: HLDResult): DesignValidationResult {
   }
 
   // 1. Exact file count invariant: sum of runtimes == sum of layers == totalFiles
+  //    AND for each runtime island, sum(layer.fileCount) == runtime.fileCount
   const runtimeSum = hld.runtimes.reduce((s, r) => s + r.fileCount, 0);
   const layerSum = hld.layers.reduce((s, l) => s + l.fileCount, 0);
   if (runtimeSum !== hld.totalFiles) {
@@ -27,6 +28,14 @@ export function validateHLD(hld: HLDResult): DesignValidationResult {
     errors.push(
       `HLD layer file count sum (${layerSum}) !== totalFiles (${hld.totalFiles})`,
     );
+  }
+  for (const rt of hld.runtimes) {
+    const rtLayerSum = rt.layers.reduce((s, l) => s + l.fileCount, 0);
+    if (rtLayerSum !== rt.fileCount) {
+      errors.push(
+        `HLD runtime ${rt.id} layer sum (${rtLayerSum}) !== runtime.fileCount (${rt.fileCount})`,
+      );
+    }
   }
 
   // 2. Zero cross-stack layers invariant: every layer key is unique and scoped to one runtime
@@ -89,8 +98,8 @@ export function validateLLD(lld: LLDResult): DesignValidationResult {
     errors.push("LLD output contains synthetic imports/dependents fields");
   }
 
-  // 4. UML dependency arrow invariant (imports must use `..>`)
-  if (/-->\s+\w+\s*:\s*imports/.test(lld.mermaid)) {
+  // 4. UML dependency arrow invariant (imports must use `..>`, never `-->`)
+  if (/-->\s+\w+/.test(lld.mermaid)) {
     errors.push("LLD imports edge uses association (-->) instead of dependency (..>)");
   }
 
