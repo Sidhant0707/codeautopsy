@@ -273,8 +273,8 @@ export default function SystemDesignVisualizer({
         <DiagramCard
           title="High-Level Design (HLD)"
           badge="Architecture Flow"
-          subtitle="Runtime islands (zero cross-stack buckets), pure layers, dashed client-server boundaries & external services"
-          tooltip="Files are partitioned into explicit runtime islands (e.g. Frontend Web vs Backend Python) before grouping into layers. Dashed edges mark cross-runtime boundaries and external services."
+          subtitle="Runtime islands, pure layers & statically verified import edges"
+          tooltip="Files are partitioned into explicit runtime islands (e.g. Frontend Web vs Backend Node/Python) before grouping into layers. Only statically verified imports are drawn as edges; external services from tech_stack metadata are listed separately below."
           icon={<Network className="w-4 h-4 text-sky-400" />}
           accentClass="border-sky-500/25 bg-sky-500/10"
           mermaid={hld.mermaid}
@@ -319,6 +319,29 @@ export default function SystemDesignVisualizer({
                     </div>
                   </div>
                 ))}
+
+                {/* Standalone unlinked metadata strip for tech_stack external services */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2 border-t border-white/5 text-[10px] font-mono text-slate-500">
+                  <span className="inline-flex items-center gap-1 text-slate-400">
+                    <span className="text-sky-400">──▶</span> verified import
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-slate-400">
+                    <span className="text-emerald-400">┄┄▶</span> cross-runtime ref
+                  </span>
+                  {hld.externalServices.length > 0 && (
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <span>· Stack metadata (unlinked):</span>
+                      {hld.externalServices.map((svc) => (
+                        <span
+                          key={svc}
+                          className="px-1.5 py-0.5 rounded border border-sky-500/20 bg-sky-500/10 text-sky-300 text-[9px]"
+                        >
+                          {svc}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </div>
               </div>
             ) : undefined
           }

@@ -20,7 +20,6 @@ import {
   isTrivialModuleFile,
   normalizeRepoPath,
   pluralize,
-  sanitizeMermaidId,
   sanitizeMermaidLabel,
 } from "./layers";
 
@@ -137,6 +136,21 @@ export function buildHLD(data: RepoData): HLDResult {
     for (const m of data.fileMetrics ?? []) allNodesSet.add(normalizeRepoPath(m.path));
   }
 
+  const symbolCountMap = new Map<string, number>();
+  for (const [k, v] of Object.entries(data.symbolIndex ?? {})) {
+    const count = v
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean).length;
+    symbolCountMap.set(normalizeRepoPath(k), count);
+  }
+  const contentLenMap = new Map<string, number>();
+  for (const fc of data.fileContents ?? []) {
+    if (fc?.path && typeof fc.content === "string") {
+      contentLenMap.set(normalizeRepoPath(fc.path), fc.content.trim().length);
+    }
+  }
+
   let excludedNonCodeCount = 0;
   let foldedTrivialCount = 0;
   const candidateFiles: string[] = [];
@@ -146,7 +160,14 @@ export function buildHLD(data: RepoData): HLDResult {
       excludedNonCodeCount++;
       continue;
     }
-    if (isTrivialModuleFile(file)) {
+    if (
+      isTrivialModuleFile(file, {
+        symbolCount: symbolCountMap.get(file) ?? 0,
+        outDegree: graph[file]?.length ?? 0,
+        inDegree: fanIn[file] ?? 0,
+        contentLength: contentLenMap.get(file),
+      })
+    ) {
       foldedTrivialCount++;
       continue;
     }
@@ -266,6 +287,9 @@ export function buildHLD(data: RepoData): HLDResult {
     }
   }
 
+  // Only statically verified import/reference edges are emitted.
+  // Cross-runtime static references are labeled honestly as cross-runtime refs
+  // (never assumed to be HTTP unless explicitly verified).
   const layerEdges: HLDLayerEdge[] = Array.from(edgeCounts.entries())
     .map(([edgeKey, meta]) => {
       const [from, to] = edgeKey.split("->");
@@ -275,45 +299,11 @@ export function buildHLD(data: RepoData): HLDResult {
         count: meta.count,
         crossRuntime: meta.crossRuntime,
         label: meta.crossRuntime
-          ? `HTTP / ${pluralize(meta.count, "ref")}`
+          ? pluralize(meta.count, "cross-runtime ref")
           : pluralize(meta.count, "import"),
       };
     })
     .sort((a, b) => b.count - a.count);
-
-  // Add an explicit client-server boundary edge if frontend & backend both exist
-  // and no direct static import edge crosses them yet.
-  const hasFrontend = runtimes.find((r) => r.id === "frontend");
-  const backendRuntime =
-    runtimes.find((r) => r.id === "backend_python") ??
-    runtimes.find((r) => r.id === "backend_node");
-
-  if (hasFrontend && backendRuntime) {
-    const hasCrossEdge = layerEdges.some(
-      (e) =>
-        e.from.startsWith("frontend_") &&
-        e.to.startsWith(`${backendRuntime.id}_`),
-    );
-    if (!hasCrossEdge) {
-      const fromLayer =
-        hasFrontend.layers.find((l) => l.id === "client") ??
-        hasFrontend.layers[0];
-      const toLayer =
-        backendRuntime.layers.find((l) => l.id === "api") ??
-        backendRuntime.layers.find((l) => l.id === "entry") ??
-        backendRuntime.layers[0];
-
-      if (fromLayer && toLayer) {
-        layerEdges.push({
-          from: fromLayer.key,
-          to: toLayer.key,
-          count: 0,
-          crossRuntime: true,
-          label: "HTTP / API boundary",
-        });
-      }
-    }
-  }
 
   const externalServices = detectExternalServices(data);
 
@@ -355,33 +345,10 @@ export function buildHLD(data: RepoData): HLDResult {
     }
   }
 
-  // Attach detected external services to the backend runtime (never frontend)
-  if (externalServices.length > 0) {
-    const anchorLayer =
-      backendRuntime?.layers.find((l) => l.id === "data") ??
-      backendRuntime?.layers.find((l) => l.id === "service") ??
-      backendRuntime?.layers.find((l) => l.id === "api") ??
-      layers.find((l) => l.id === "data") ??
-      layers.find((l) => l.id === "service") ??
-      layers[layers.length - 1];
-
-    lines.push(`  subgraph sg_external["External Services"]`);
-    lines.push(`    direction TB`);
-    externalServices.forEach((svc, idx) => {
-      const sId = `ext_${idx}_${sanitizeMermaidId(svc).slice(0, 12)}`;
-      lines.push(`    ${sId}[("${sanitizeMermaidLabel(svc, 26)}")]`);
-    });
-    lines.push(`  end`);
-
-    if (anchorLayer) {
-      externalServices.forEach((svc, idx) => {
-        const sId = `ext_${idx}_${sanitizeMermaidId(svc).slice(0, 12)}`;
-        lines.push(`  L_${anchorLayer.key} -.-> ${sId}`);
-      });
-    }
-  }
-
   // Dark-mode styling matching CodeAutopsy theme
+  // Note: External services detected from tech_stack metadata are NOT linked
+  // to arbitrary layers with fabricated edges; they are surfaced as standalone
+  // metadata badges in the UI footer.
   lines.push(
     `  classDef layerFe fill:#0c192c,stroke:#38bdf8,stroke-width:1.2px,color:#e0f2fe`,
   );
@@ -393,9 +360,6 @@ export function buildHLD(data: RepoData): HLDResult {
   );
   lines.push(
     `  classDef layerOther fill:#18181b,stroke:#64748b,stroke-width:1.2px,color:#e2e8f0`,
-  );
-  lines.push(
-    `  classDef extNode fill:#111827,stroke:#0ea5e9,stroke-width:1px,color:#bae6fd`,
   );
 
   for (const layer of layers) {
@@ -409,10 +373,6 @@ export function buildHLD(data: RepoData): HLDResult {
             : "layerOther";
     lines.push(`  class L_${layer.key} ${cls}`);
   }
-  externalServices.forEach((svc, idx) => {
-    const sId = `ext_${idx}_${sanitizeMermaidId(svc).slice(0, 12)}`;
-    lines.push(`  class ${sId} extNode`);
-  });
 
   return {
     mermaid: lines.join("\n"),

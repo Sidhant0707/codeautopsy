@@ -206,17 +206,38 @@ export function isNonCodeOrTestFile(filePath: string): boolean {
   return false;
 }
 
+export interface TrivialFileContext {
+  symbolCount?: number;
+  outDegree?: number;
+  inDegree?: number;
+  contentLength?: number;
+}
+
 /**
  * Package markers and tiny metadata files that pollute HLD/LLD diagrams
  * when surfaced as standalone boxes.
+ *
+ * `__init__.py` and `__main__.py` are NEVER unconditionally excluded — they
+ * are only treated as trivial when evidence shows they contain no meaningful
+ * symbols, imports, or code.
  */
-export function isTrivialModuleFile(filePath: string): boolean {
-  const lower = filePath.replace(/\\/g, "/").toLowerCase();
+export function isTrivialModuleFile(
+  filePath: string,
+  context?: TrivialFileContext,
+): boolean {
+  const lower = normalizeRepoPath(filePath).toLowerCase();
   const base = lower.split("/").pop() ?? lower;
 
+  if (base === "__init__.py" || base === "__main__.py") {
+    if (!context) return false;
+    const hasSymbols = (context.symbolCount ?? 0) > 0;
+    const hasOutgoing = (context.outDegree ?? 0) > 0;
+    const hasMeaningfulContent =
+      context.contentLength !== undefined && context.contentLength > 60;
+    return !hasSymbols && !hasOutgoing && !hasMeaningfulContent;
+  }
+
   if (
-    base === "__init__.py" ||
-    base === "__main__.py" ||
     base === "__version__.py" ||
     base === "version.py" ||
     base === "version.ts" ||
@@ -225,6 +246,12 @@ export function isTrivialModuleFile(filePath: string): boolean {
     base === "setup.py" ||
     base === "next-env.d.ts"
   ) {
+    if (
+      context &&
+      ((context.symbolCount ?? 0) > 2 || (context.outDegree ?? 0) > 0)
+    ) {
+      return false;
+    }
     return true;
   }
 
@@ -295,21 +322,9 @@ export function detectRuntime(
     return "infra";
   }
 
-  // Explicit frontend UI extensions and directories
-  if (
-    isFrontendFileExtension(lower) ||
-    segments.includes("frontend") ||
-    segments.includes("web") ||
-    segments.includes("components") ||
-    segments.includes("hooks") ||
-    segments.includes("views") ||
-    segments.includes("screens") ||
-    (segments[0] && context.frontendDirs.has(segments[0]))
-  ) {
-    return "frontend";
-  }
-
-  // Explicit Node/TS backend files
+  // Explicit Node/TS backend/server paths take precedence over broad frontend
+  // directory heuristics (so `src/app/api/users/route.ts` and `app/api/**`
+  // stay `backend_node` even when `src/app/page.tsx` exists).
   const isExplicitServerPath =
     segments.includes("api") ||
     segments.includes("server") ||
@@ -324,10 +339,30 @@ export function detectRuntime(
     base === "middleware.ts" ||
     base === "middleware.js";
 
+  if (
+    isJsTsFile(lower) &&
+    isExplicitServerPath &&
+    !isFrontendFileExtension(lower) &&
+    !segments.includes("frontend")
+  ) {
+    return "backend_node";
+  }
+
+  // Explicit frontend UI extensions and directories
+  if (
+    isFrontendFileExtension(lower) ||
+    segments.includes("frontend") ||
+    segments.includes("web") ||
+    segments.includes("components") ||
+    segments.includes("hooks") ||
+    segments.includes("views") ||
+    segments.includes("screens") ||
+    (segments[0] && context.frontendDirs.has(segments[0]))
+  ) {
+    return "frontend";
+  }
+
   if (isJsTsFile(lower)) {
-    if (isExplicitServerPath && !segments.includes("frontend")) {
-      return "backend_node";
-    }
     // Browser storage and frontend API SDK files belong on the frontend island
     if (
       /localstorage|sessionstorage|indexeddb/i.test(base) ||
@@ -545,16 +580,21 @@ export function classifyStereotype(
   return "module";
 }
 
+const SHARED_ROOT_DIRS = new Set(["src", "app", "lib", "packages", "apps"]);
+
 export function buildRuntimeContext(files: string[]) {
   const hasFrontendUI = detectHasFrontendUI(files);
   const hasPythonBackend = files.some((f) => isPythonFile(f));
   const frontendDirs = new Set<string>();
 
   for (const f of files) {
-    const normalized = f.replace(/\\/g, "/").replace(/^\.\//, "");
+    const normalized = normalizeRepoPath(f);
     const parts = normalized.split("/");
     if (parts.length > 1 && isFrontendFileExtension(normalized)) {
-      frontendDirs.add(parts[0].toLowerCase());
+      const top = parts[0].toLowerCase();
+      if (!SHARED_ROOT_DIRS.has(top)) {
+        frontendDirs.add(top);
+      }
     }
   }
 

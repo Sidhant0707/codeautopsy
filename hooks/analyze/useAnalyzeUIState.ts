@@ -57,11 +57,11 @@ export function useAnalyzeUIState({
   });
 
   const [mapView, setMapViewRaw] = useState<MapViewType>(() => {
-    if (typeof window === "undefined") return "system_design";
+    if (typeof window === "undefined") return "graph";
     const saved = sessionStorage.getItem("codeautopsy_view");
     return saved && MAP_VIEW_CONFIG.some((v) => v.id === saved)
       ? (saved as MapViewType)
-      : "system_design";
+      : "graph";
   });
 
   // ─── Panel Visibility ────────────────────────────────────────────────────────

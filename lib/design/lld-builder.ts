@@ -246,6 +246,13 @@ export function buildLLD(
     for (const d of deps) allFilesSet.add(d);
   }
 
+  const contentLenMap = new Map<string, number>();
+  for (const fc of data.fileContents ?? []) {
+    if (fc?.path && typeof fc.content === "string") {
+      contentLenMap.set(normalizeRepoPath(fc.path), fc.content.trim().length);
+    }
+  }
+
   let excludedNonCodeCount = 0;
   let foldedTrivialCount = 0;
   const candidatePaths: string[] = [];
@@ -255,7 +262,20 @@ export function buildLLD(
       excludedNonCodeCount++;
       continue;
     }
-    if (isTrivialModuleFile(file)) {
+    const symCount = symbolIndex[file]
+      ? symbolIndex[file]
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean).length
+      : 0;
+    if (
+      isTrivialModuleFile(file, {
+        symbolCount: symCount,
+        outDegree: graph[file]?.length ?? 0,
+        inDegree: fanIn[file] ?? 0,
+        contentLength: contentLenMap.get(file),
+      })
+    ) {
       foldedTrivialCount++;
       continue;
     }
